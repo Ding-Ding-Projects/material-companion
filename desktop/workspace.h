@@ -36,6 +36,7 @@ public:
  Q_INVOKABLE void setSetting(QString key,QVariant value);
  Q_INVOKABLE QString label(QString en,QString zh)const;
  Q_INVOKABLE QString humorCopy()const;
+ Q_INVOKABLE QString displayValue(QString value)const;
  Q_INVOKABLE void loadVocabulary(QUrl url); Q_INVOKABLE void clearVocabulary();
 signals: void changed();
 private:

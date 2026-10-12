@@ -55,6 +55,7 @@ private slots:
   QVERIFY(mapping.open(QIODevice::WriteOnly|QIODevice::Truncate));mapping.write("{}");mapping.close();
   w.loadVocabulary(QUrl::fromLocalFile(mapping.fileName()));QCOMPARE(w.label("Clear","清除"),QString("Erase"));
   w.clearVocabulary();QCOMPARE(w.label("Clear","清除"),QString("Clear"));
+  const auto literal=w.displayValue("<b>target</b>\n"+QString(QChar(0x202e)));QVERIFY(!literal.contains('\n'));QVERIFY(!literal.contains(QChar(0x202e)));QVERIFY(literal.contains("\\u202e"));
  }
  void pendingBrowserReviewExecutesOnlyAfterNativeAction(){
   QTemporaryDir root;Workspace w(nullptr,root.path());QVERIFY(w.transportReady());

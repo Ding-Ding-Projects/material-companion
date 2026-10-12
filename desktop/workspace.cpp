@@ -105,7 +105,7 @@ void Workspace::declinePending(QString projectId,QString requestId){
 QString Workspace::reviewSummary()const{
  if(m_review.isEmpty())return {};
  QStringList facts;
- const auto field=[&](QString en,QString zh,QString key){facts.append(label(en,zh)+": "+m_request[key].toString());};
+ const auto field=[&](QString en,QString zh,QString key){facts.append(label(en,zh)+": "+displayValue(m_request[key].toString()));};
  field("Project","專案","projectId");field("Request","請求","requestId");field("Action","操作","actionId");
  field("Scope","範圍","scope");field("Target URL","目標 URL","url");field("Adapter version","適配器版本","adapterVersion");
  field("Target identity","目標身分","targetId");field("Target revision","目標版本","targetRevision");
@@ -145,6 +145,15 @@ void Workspace::setSetting(QString key,QVariant value){
 QString Workspace::label(QString en,QString zh)const{
  QString out;int language=m_store.value("language",0).toInt();out=language==1?zh:language==2?en+" / "+zh:en;
  for(auto it=m_words.cbegin();it!=m_words.cend();++it)out.replace(it.key(),it.value());return out;
+}
+QString Workspace::displayValue(QString value)const{
+ QString visible;
+ for(const auto character:value){
+  if(character.category()==QChar::Other_Control||character.category()==QChar::Other_Format)visible+="\\u"+QString::number(character.unicode(),16).rightJustified(4,'0');
+  else visible+=character;
+ }
+ auto encoded=QString::fromUtf8(QJsonDocument(QJsonArray{visible}).toJson(QJsonDocument::Compact));
+ return encoded.mid(1,encoded.size()-2);
 }
 QString Workspace::humorCopy()const{
  const QStringList en={"Text remains local.","Text remains local. No travel itinerary needed.","Text remains local. The cloud can take a break.","Text remains local. It already has a perfectly good chair here.","Text remains local. Sending it sightseeing would only create paperwork."};
