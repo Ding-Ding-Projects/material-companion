@@ -67,7 +67,11 @@ int main(int argc,char **argv) {
   }
   {
    Core core(temp.path()+"/broker.sqlite"); core.enableProject("p1","https://example.com/project"); r["grantGeneration"]=1; r["requestId"]="browser1";
-   Broker broker(core); check(broker.dispatch({{"version",1},{"method","hello"},{"request",QJsonObject{}}})["reviewTransport"]=="unavailable");
+   Broker broker(core);
+   auto page=broker.dispatch({{"version",1},{"method","grants"},{"request",QJsonObject{{"limit",1},{"offset",0}}}});check(page["state"]=="grants"&&page["grants"].toArray().size()==1);check(page["grants"].toArray()[0].toObject().size()==5);
+   rejects([&]{broker.dispatch({{"version",1},{"method","grants"},{"request",QJsonObject{{"limit",33},{"offset",0}}}});});
+   rejects([&]{broker.dispatch({{"version",1},{"method","grants"},{"request",QJsonObject{{"limit",1},{"offset",-1}}}});});
+   check(broker.dispatch({{"version",1},{"method","hello"},{"request",QJsonObject{}}})["reviewTransport"]=="unavailable");
    check(broker.dispatch({{"version",1},{"method","submit"},{"request",r}})["state"]=="review-unavailable");
    int notifications=0; broker.attachReviewConsumer([&]{++notifications; broker.pendingRequests();});
    auto envelope=QJsonObject{{"version",1},{"method","submit"},{"request",r}}; auto first=broker.dispatch(envelope); check(first["state"]=="pending"); check(broker.dispatch(envelope)["pendingId"]==first["pendingId"]); check(core.listJobs().isEmpty());
@@ -90,12 +94,12 @@ int main(int argc,char **argv) {
   }
   {
    auto prefix="Software\\MaterialCompanionTests\\"+QUuid::createUuid().toString(QUuid::WithoutBraces); auto registration=Registration::forTest(temp.path()+"/registration",prefix); auto host=QFileInfo(QCoreApplication::applicationFilePath()).absolutePath()+"/companion-host.exe";
-   rejects([&]{registration.registerHost(QString(32,'a'),host,false);}); rejects([&]{registration.registerHost("invalid",host,true);});
-   registration.failAfterFirstMutationForTest(); rejects([&]{registration.registerHost(QString(32,'a'),host,true);}); check(!QFile::exists(temp.path()+"/registration/config.json")); registration.failAfterFirstMutationForTest(false);
-   auto registered=registration.registerHost(QString(32,'a'),host,true); check(registered["state"]=="registered");
+   check(registration.inspect()["state"]=="unregistered"); rejects([&]{registration.registerHost(QString(32,'a'),host,false);}); check(!registration.lastMutationResult()["mutationStarted"].toBool()); rejects([&]{registration.registerHost("invalid",host,true);});
+   registration.failAfterFirstMutationForTest(); rejects([&]{registration.registerHost(QString(32,'a'),host,true);}); check(!QFile::exists(temp.path()+"/registration/config.json")); check(registration.lastMutationResult()["rollbackState"]=="restored"); registration.failAfterFirstMutationForTest(false);
+   auto registered=registration.registerHost(QString(32,'a'),host,true); check(registered["state"]=="registered"); check(registration.inspect()["state"]=="registered"); check(registration.inspect()["registryKeys"].toArray()[0].toString().startsWith(prefix));
    qputenv("MATERIAL_COMPANION_HOST_CONFIG",(temp.path()+"/registration/config.json").toUtf8()); check(installedExtensionId()==QString(32,'a'));
    rejects([&]{registration.registerHost(QString(32,'b'),host,true);}); rejects([&]{registration.unregisterHost(QString(32,'b'),true);});
-   registration.failAfterFirstMutationForTest(); rejects([&]{registration.unregisterHost(QString(32,'a'),true);}); check(installedExtensionId()==QString(32,'a')); registration.failAfterFirstMutationForTest(false);
+   registration.failAfterFirstMutationForTest(); rejects([&]{registration.unregisterHost(QString(32,'a'),true);}); check(installedExtensionId()==QString(32,'a')); check(registration.lastMutationResult()["rollbackState"]=="restored"); registration.failAfterFirstMutationForTest(false);
    check(registration.unregisterHost(QString(32,'a'),true)["state"]=="unregistered"); rejects([&]{installedExtensionId();}); qunsetenv("MATERIAL_COMPANION_HOST_CONFIG");
 #ifdef Q_OS_WIN
    check(RegDeleteTreeW(HKEY_CURRENT_USER,reinterpret_cast<LPCWSTR>(prefix.utf16()))==ERROR_SUCCESS);

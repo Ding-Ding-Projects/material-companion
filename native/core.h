@@ -19,6 +19,7 @@ class Core {
  Core(const Core &)=delete;
  Core &operator=(const Core &)=delete;
  QJsonArray listJobs(int limit=100,int offset=0);
+ QJsonArray listProjectGrants(int limit=32,int offset=0);
  QJsonObject projectGrant(const QString &project);
  QJsonObject inspectRequest(const QJsonObject &request);
 #ifdef COMPANION_TESTING

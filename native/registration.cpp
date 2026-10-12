@@ -57,7 +57,22 @@ Registration::Registration(QString path,QString prefix):directory(std::move(path
 #ifdef COMPANION_TESTING
 Registration Registration::forTest(const QString &path,const QString &prefix) { if(!prefix.startsWith("Software\\MaterialCompanionTests\\")||prefix.contains("..")) fail("test-registry-boundary"); return Registration(path,prefix); }
 #endif
+QJsonObject Registration::inspect() const {
+ const auto manifestPath=QDir(directory).absoluteFilePath("org.material_companion.host.json"),configPath=QDir(directory).absoluteFilePath("config.json");
+ const QStringList keys={registryPrefix+"\\Google\\Chrome\\NativeMessagingHosts\\"+HostName,registryPrefix+"\\Microsoft\\Edge\\NativeMessagingHosts\\"+HostName};
+ QJsonObject result{{"state","unregistered"},{"hostName",HostName},{"manifestPath",manifestPath},{"configPath",configPath},{"registryKeys",QJsonArray::fromStringList(keys)}};
+ try {
+  bool any=QFile::exists(configPath)||QFile::exists(manifestPath); for(const auto &key:keys) any=exclusiveKey(key)||any;
+  if(!any) return result;
+  auto config=readJson(configPath),manifest=readJson(manifestPath); auto id=config["extensionId"].toString(); validId(id);
+  if(config.size()!=4||config["schemaVersion"]!=1||config["ownerSid"]!=currentUser()||config["hostName"]!=HostName||manifest["name"]!=HostName||manifest["type"]!="stdio"||manifest["allowed_origins"].toArray()!=QJsonArray{"chrome-extension://"+id+"/"}) fail("registration-conflict");
+  for(const auto &key:keys) if(!exclusiveKey(key)||readKey(key)!=manifestPath) fail("registration-conflict");
+  QFileInfo host(manifest["path"].toString()); if(!host.isAbsolute()||!host.isFile()||host.isSymLink()||host.fileName()!="companion-host.exe") fail("host-executable-invalid");
+  result["state"]="registered"; result["extensionId"]=id; result["hostPath"]=host.absoluteFilePath();
+ } catch(...) {result["state"]="conflict";result["reason"]="registration-readback-invalid";} return result;
+}
 QJsonObject Registration::registerHost(const QString &id,const QString &executable,bool reviewed) {
+ mutationResult={{"mutationStarted",false},{"rollbackState","not-needed"}};
  if(!reviewed) fail("native-registration-review-required"); validId(id); auto info=QFileInfo(executable); if(!info.exists()||!info.isFile()||info.isSymLink()||info.fileName()!="companion-host.exe") fail("host-executable-invalid");
  if(!QDir().mkpath(directory)) fail("registration-write-failed"); QLockFile lease(QDir(directory).absoluteFilePath("registration.lock")); if(!lease.tryLock(0)) fail("registration-owned");
  auto manifestPath=QDir(directory).absoluteFilePath("org.material_companion.host.json"),configPath=QDir(directory).absoluteFilePath("config.json");
@@ -67,6 +82,7 @@ QJsonObject Registration::registerHost(const QString &id,const QString &executab
  if(QFile::exists(manifestPath)) { if(!QFile::exists(configPath)) fail("registration-conflict"); auto manifest=readJson(manifestPath); if(manifest["name"]!=HostName||manifest["type"]!="stdio"||manifest["allowed_origins"].toArray()!=QJsonArray{"chrome-extension://"+id+"/"}) fail("registration-conflict"); }
  QByteArray oldConfig,oldManifest; for(auto pair:{std::pair<QString,QByteArray*>(configPath,&oldConfig),{manifestPath,&oldManifest}}) { QFile file(pair.first); if(file.exists()) { if(!file.open(QIODevice::ReadOnly)) fail("registration-read-failed"); *pair.second=file.readAll(); } }
  try {
+  mutationResult["mutationStarted"]=true;
   save(configPath,canonical({{"schemaVersion",1},{"extensionId",id},{"ownerSid",currentUser()},{"hostName",HostName}}));
   save(manifestPath,canonical({{"name",HostName},{"description","Material Companion native messaging host"},{"path",info.absoluteFilePath()},{"type","stdio"},{"allowed_origins",QJsonArray{"chrome-extension://"+id+"/"}}}));
   for(int i=0;i<keys.size();++i) { writeKey(keys[i],manifestPath); if(readKey(keys[i])!=manifestPath) fail("registration-readback-failed");
@@ -74,21 +90,22 @@ QJsonObject Registration::registerHost(const QString &id,const QString &executab
    if(i==0&&failFirstMutation) fail("registration-test-failure");
 #endif
   }
- } catch(...) { bool restored=true; for(int i=0;i<keys.size();++i) { try {auto current=readKey(keys[i]); if(current!=manifestPath&&current!=previous[i]) {restored=false;continue;} writeKey(keys[i],previous[i]); if(readKey(keys[i])!=previous[i]) restored=false;} catch(...) {restored=false;} } try {if(oldConfig.isEmpty()) {if(QFile::exists(configPath)&&!QFile::remove(configPath)) restored=false;} else save(configPath,oldConfig); if(oldManifest.isEmpty()) {if(QFile::exists(manifestPath)&&!QFile::remove(manifestPath)) restored=false;} else save(manifestPath,oldManifest);} catch(...) {restored=false;} if(!restored) fail("registration-rollback-incomplete"); throw; }
+ } catch(...) { bool restored=true; for(int i=0;i<keys.size();++i) { try {auto current=readKey(keys[i]); if(current!=manifestPath&&current!=previous[i]) {restored=false;continue;} writeKey(keys[i],previous[i]); if(readKey(keys[i])!=previous[i]) restored=false;} catch(...) {restored=false;} } try {if(oldConfig.isEmpty()) {if(QFile::exists(configPath)&&!QFile::remove(configPath)) restored=false;} else save(configPath,oldConfig); if(oldManifest.isEmpty()) {if(QFile::exists(manifestPath)&&!QFile::remove(manifestPath)) restored=false;} else save(manifestPath,oldManifest);} catch(...) {restored=false;} mutationResult["rollbackState"]=restored?"restored":"incomplete"; if(!restored) fail("registration-rollback-incomplete"); throw; }
  return {{"state","registered"},{"extensionId",id},{"hostName",HostName},{"manifestPath",manifestPath}};
 }
 QJsonObject Registration::unregisterHost(const QString &id,bool reviewed) {
+ mutationResult={{"mutationStarted",false},{"rollbackState","not-needed"}};
  if(!reviewed) fail("native-registration-review-required"); validId(id); QLockFile lease(QDir(directory).absoluteFilePath("registration.lock")); if(!lease.tryLock(0)) fail("registration-owned"); auto manifestPath=QDir(directory).absoluteFilePath("org.material_companion.host.json"),configPath=QDir(directory).absoluteFilePath("config.json"); auto config=readJson(configPath);
  if(config["extensionId"]!=id||config["ownerSid"]!=currentUser()||config["hostName"]!=HostName) fail("registration-conflict");
  QStringList keys={registryPrefix+"\\Google\\Chrome\\NativeMessagingHosts\\"+HostName,registryPrefix+"\\Microsoft\\Edge\\NativeMessagingHosts\\"+HostName};
  for(const auto &key:keys) if(!exclusiveKey(key)||readKey(key)!=manifestPath) fail("registration-conflict");
  QFile originalConfig(configPath),originalManifest(manifestPath); if(!originalConfig.open(QIODevice::ReadOnly)||!originalManifest.open(QIODevice::ReadOnly)) fail("registration-read-failed"); auto configBytes=originalConfig.readAll(),manifestBytes=originalManifest.readAll(); originalConfig.close();originalManifest.close();
- try { for(int i=0;i<keys.size();++i) { writeKey(keys[i],{}); if(!readKey(keys[i]).isEmpty()) fail("registration-readback-failed");
+ try { mutationResult["mutationStarted"]=true; for(int i=0;i<keys.size();++i) { writeKey(keys[i],{}); if(!readKey(keys[i]).isEmpty()) fail("registration-readback-failed");
 #ifdef COMPANION_TESTING
    if(i==0&&failFirstMutation) fail("registration-test-failure");
 #endif
   } if(!QFile::remove(manifestPath)||!QFile::remove(configPath)) fail("registration-remove-incomplete");
- } catch(...) { bool restored=true; for(const auto &key:keys) { try {auto current=readKey(key); if(!current.isEmpty()&&current!=manifestPath) {restored=false;continue;} writeKey(key,manifestPath); if(readKey(key)!=manifestPath) restored=false;} catch(...) {restored=false;} } try {save(configPath,configBytes);save(manifestPath,manifestBytes);} catch(...) {restored=false;} if(!restored) fail("registration-rollback-incomplete"); throw; }
+ } catch(...) { bool restored=true; for(const auto &key:keys) { try {auto current=readKey(key); if(!current.isEmpty()&&current!=manifestPath) {restored=false;continue;} writeKey(key,manifestPath); if(readKey(key)!=manifestPath) restored=false;} catch(...) {restored=false;} } try {save(configPath,configBytes);save(manifestPath,manifestBytes);} catch(...) {restored=false;} mutationResult["rollbackState"]=restored?"restored":"incomplete"; if(!restored) fail("registration-rollback-incomplete"); throw; }
  return {{"state","unregistered"},{"hostName",HostName}};
 }
 }

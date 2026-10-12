@@ -23,6 +23,11 @@ static void validate(const QJsonObject &r) {
  if(!matches(r["scope"].toString(),r["url"].toString())) fail("outside-scope");
 }
 void Core::validateRequest(const QJsonObject &request) { validate(request); }
+QJsonArray Core::listProjectGrants(int limit,int offset) {
+ assertOwner(); if(limit<1||limit>32||offset<0||offset>1000000) fail("grant-page-bound");
+ QSqlQuery q(db); q.prepare("SELECT id,scope,generation,enabled FROM projects ORDER BY id LIMIT ? OFFSET ?");q.addBindValue(limit);q.addBindValue(offset);run(q);QJsonArray rows;
+ while(q.next()) rows.append(QJsonObject{{"projectId",q.value(0).toString()},{"scope",q.value(1).toString()},{"generation",q.value(2).toInt()},{"enabled",q.value(3).toBool()},{"capabilities",QJsonArray{"text.sha256"}}});return rows;
+}
 QJsonObject Core::projectGrant(const QString &project) {
  assertOwner(); QSqlQuery q(db); q.prepare("SELECT scope,generation,enabled FROM projects WHERE id=?"); q.addBindValue(project); run(q);
  if(!q.next()) return {}; return {{"scope",q.value(0).toString()},{"generation",q.value(1).toInt()},{"enabled",q.value(2).toBool()}};
