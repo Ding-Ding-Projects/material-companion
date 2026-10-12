@@ -890,6 +890,8 @@ md-text-button {
 }
 md-outlined-text-field,
 md-outlined-select {
+  width:100%;
+  min-width:0;
   --md-sys-color-primary: var(--primary);
   --md-sys-color-on-surface: var(--text);
   --md-sys-color-on-surface-variant: var(--muted);
