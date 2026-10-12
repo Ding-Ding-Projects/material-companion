@@ -55,4 +55,34 @@ finally:
     service.terminate()
     service.wait(timeout=5)
     temporary_store.cleanup()
+
+fixture_store = tempfile.TemporaryDirectory(prefix='companion-review-fixture-')
+fixture = subprocess.Popen([str(binary / 'companion-broker-fixture.exe'), fixture_store.name, '--approved-test-fixture'], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+def message(method, request):
+    data = json.dumps({'method': method, 'request': request, 'version': 1}, sort_keys=True, separators=(',', ':')).encode()
+    answer = call(frame(data))
+    assert answer.returncode == 0, answer.returncode
+    return json.loads(answer.stdout[4:])
+try:
+    time.sleep(0.25)
+    assert fixture.poll() is None, 'fixture endpoint unavailable'
+    assert message('hello', {})['reviewTransport'] == 'available'
+    request = {'requestId': 'roundtrip1', 'projectId': 'fixture', 'scope': 'https://example.com/project', 'url': 'https://example.com/project/page', 'adapterVersion': '1', 'actionId': 'text.sha256', 'text': 'abc', 'targetId': 'submitted-data', 'targetRevision': '1', 'documentId': 'test-document', 'tabId': 'test-tab', 'frameId': '0', 'grantGeneration': 1}
+    assert message('submit', request)['state'] == 'pending'
+    query = {'projectId': 'fixture', 'requestId': 'roundtrip1'}
+    outcome = message('query', query)
+    assert outcome['state'] == 'succeeded'
+    assert outcome['result'] == 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+    assert message('submit', request)['jobId'] == outcome['jobId']
+    changed = dict(request, text='changed')
+    assert message('submit', changed)['state'] == 'rejected'
+    assert message('cancel', query)['state'] == 'succeeded'
+    config_path.unlink()
+    payload = json.dumps({'method': 'hello', 'request': {}, 'version': 1}, sort_keys=True, separators=(',', ':')).encode()
+    assert call(frame(payload)).returncode != 0
+    print('PASS 8 real host/broker/native-approved-fixture roundtrip assertions; no UI approval claim')
+finally:
+    fixture.terminate()
+    fixture.wait(timeout=5)
+    fixture_store.cleanup()
     config_directory.cleanup()

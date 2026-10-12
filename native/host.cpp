@@ -25,6 +25,7 @@ int main(int argc,char **argv) {
    quint32 length=0; auto count=fread(&length,1,4,stdin); if(count==0&&feof(stdin)) return 0; if(count!=4) return 3;
    length=qFromLittleEndian(length); if(length==0||length>companion::MaximumMessage) return 3;
    QByteArray data(length,0); if(fread(data.data(),1,length,stdin)!=length) return 3;
+   if(companion::installedExtensionId()!=id) return 2;
    auto envelope=companion::parseEnvelope(data); Q_UNUSED(envelope);
    QLocalSocket socket; socket.connectToServer(companion::endpoint()); if(!socket.waitForConnected(3000)||!companion::pipeOwnedByCurrentUser(socket.socketDescriptor())) return 4;
    socket.write(data+'\n'); if(!socket.waitForBytesWritten(3000)||!socket.waitForReadyRead(5000)) return 4;
