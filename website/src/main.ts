@@ -72,7 +72,9 @@ class CompanionDocs extends LitElement {
       const target = anchor
         ? document.getElementById(anchor)
         : document.querySelector("main");
-      (target as HTMLElement)?.focus();
+      (target as HTMLElement)?.focus({ preventScroll: true });
+      if (anchor) target?.scrollIntoView({ block: "start" });
+      else window.scrollTo(0, 0);
     });
   };
   storageChanged = () => {
@@ -82,7 +84,10 @@ class CompanionDocs extends LitElement {
   apply() {
     document.documentElement.lang =
       this.prefs.language === "yue" ? "yue-Hant-HK" : "en";
-    document.documentElement.classList.toggle("dark", this.prefs.theme === "dark");
+    document.documentElement.classList.toggle(
+      "dark",
+      this.prefs.theme === "dark",
+    );
     document.body.classList.toggle("reduce-motion", this.prefs.reducedMotion);
   }
   t(en: string, yue: string) {
@@ -191,6 +196,10 @@ class CompanionDocs extends LitElement {
           >
             <label
               ><md-switch
+                aria-label=${this.tText(
+                  "Use regular expression",
+                  "使用正規表示式",
+                )}
                 .selected=${this.regex}
                 @change=${(e: Event) =>
                   (this.regex = (
@@ -407,7 +416,11 @@ class CompanionDocs extends LitElement {
                       )}
                     </p>
                     <label
-                      ><md-switch aria-label=${this.tText('Show symbols in messages','訊息顯示符號')}
+                      ><md-switch
+                        aria-label=${this.tText(
+                          "Show symbols in messages",
+                          "訊息顯示符號",
+                        )}
                         .selected=${this.prefs.emojis}
                         @change=${(e: Event) =>
                           this.save(
@@ -437,7 +450,11 @@ class CompanionDocs extends LitElement {
                             : "切換淺色主題",
                         )}</md-outlined-button
                       ><label
-                        ><md-switch aria-label=${this.tText('Reduce motion','減少動態效果')}
+                        ><md-switch
+                          aria-label=${this.tText(
+                            "Reduce motion",
+                            "減少動態效果",
+                          )}
                           .selected=${this.prefs.reducedMotion}
                           @change=${(e: Event) =>
                             this.save(
@@ -631,6 +648,11 @@ class CompanionDocs extends LitElement {
     }
   }
   render() {
+    const selectedRoute = ["article", "category"].includes(
+      this.route.split("/")[0],
+    )
+      ? "docs"
+      : this.route.split("/")[0];
     return html`<a
         class="skip"
         href="#main-content"
@@ -660,7 +682,9 @@ class CompanionDocs extends LitElement {
           <div
             class="navigation"
             role="tablist"
-            aria-orientation="vertical"
+            aria-orientation=${matchMedia("(max-width:700px)").matches
+              ? "horizontal"
+              : "vertical"}
             @keydown=${(e: KeyboardEvent) => {
               const tabs = [
                 ...this.querySelectorAll<HTMLElement>("[role=tab]"),
@@ -697,8 +721,10 @@ class CompanionDocs extends LitElement {
               ([id, en, yue]) =>
                 html`<a
                   role="tab"
-                  aria-selected=${this.route.split("/")[0] === id}
-                  tabindex=${this.route.split("/")[0] === id ? 0 : -1}
+                  id=${"nav-" + id}
+                  aria-controls="main-content"
+                  aria-selected=${selectedRoute === id}
+                  tabindex=${selectedRoute === id ? 0 : -1}
                   href=${"#" + id}
                   >${this.t(en, yue)}</a
                 >`,
@@ -711,7 +737,12 @@ class CompanionDocs extends LitElement {
             )}
           </p>
         </nav>
-        <main id="main-content" tabindex="-1">
+        <main
+          id="main-content"
+          role="tabpanel"
+          aria-labelledby=${"nav-" + selectedRoute}
+          tabindex="-1"
+        >
           <div class="page-meta">
             <span
               >${this.t("Website version", "網站版本")}: ${data.version}</span
