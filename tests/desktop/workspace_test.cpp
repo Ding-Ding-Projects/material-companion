@@ -3,7 +3,21 @@
 #include <QFile>
 #include <QSettings>
 #include <QJsonDocument>
+#include <QLocalSocket>
+#include <QEventLoop>
+#include <QTimer>
+#include "protocol.h"
 #include "workspace.h"
+static QJsonObject callBroker(QString method,QJsonObject request){
+ QLocalSocket socket;socket.connectToServer(companion::endpoint());
+ if(!socket.waitForConnected(2000))return {};
+ QByteArray bytes;QEventLoop loop;QTimer timeout;timeout.setSingleShot(true);
+ QObject::connect(&timeout,&QTimer::timeout,&loop,&QEventLoop::quit);
+ QObject::connect(&socket,&QLocalSocket::readyRead,&loop,[&]{bytes+=socket.readAll();if(bytes.endsWith('\n'))loop.quit();});
+ socket.write(companion::canonical({{"version",1},{"method",method},{"request",request}})+'\n');
+ timeout.start(3000);loop.exec();return QJsonDocument::fromJson(bytes).object();
+}
+static QJsonObject browserRequest(QString project,QString request){return {{"projectId",project},{"requestId",request},{"scope","https://example.com/project"},{"url","https://example.com/project/page"},{"adapterVersion","1"},{"actionId","text.sha256"},{"text","abc"},{"targetId","submitted-data"},{"targetRevision","1"},{"documentId","browser-document"},{"tabId","browser-tab"},{"frameId","0"},{"grantGeneration",1}};}
 class WorkspaceTest : public QObject {
  Q_OBJECT
 private slots:
@@ -41,6 +55,26 @@ private slots:
   QVERIFY(mapping.open(QIODevice::WriteOnly|QIODevice::Truncate));mapping.write("{}");mapping.close();
   w.loadVocabulary(QUrl::fromLocalFile(mapping.fileName()));QCOMPARE(w.label("Clear","清除"),QString("Erase"));
   w.clearVocabulary();QCOMPARE(w.label("Clear","清除"),QString("Clear"));
+ }
+ void pendingBrowserReviewExecutesOnlyAfterNativeAction(){
+  QTemporaryDir root;Workspace w(nullptr,root.path());QVERIFY(w.transportReady());
+  w.createProject("Browser test","https://example.com/project");const auto project=w.projects()[0].toMap()["id"].toString();
+  const auto request=browserRequest(project,"pending-native-test");
+  const auto submitted=callBroker("submit",request);QVERIFY(!submitted.isEmpty());
+  QTRY_COMPARE(w.pendingRequests().size(),1);QVERIFY(w.operations().isEmpty());
+  w.preparePending(project,"pending-native-test");QVERIFY(w.reviewSummary().contains("browser-document"));QVERIFY(w.reviewSummary().contains("https://example.com/project/page"));
+  w.authorize();QTRY_VERIFY(!w.busy());QCOMPARE(w.operations().size(),1);QCOMPARE(w.operations()[0].toMap()["state"].toString(),"succeeded");QVERIFY(w.pendingRequests().isEmpty());
+  const auto identity=QJsonObject{{"projectId",project},{"requestId","pending-native-test"}};
+  const auto reconnect=callBroker("query",identity);QCOMPARE(reconnect["state"].toString(),"succeeded");
+  const auto replay=callBroker("submit",request);QCOMPARE(replay["jobId"],reconnect["jobId"]);QVERIFY(w.pendingRequests().isEmpty());
+ }
+ void pendingDeclineAndRevocationDoNotExecute(){
+  QTemporaryDir root;Workspace w(nullptr,root.path());QVERIFY(w.transportReady());
+  w.createProject("Browser cancel","https://example.com/project");const auto project=w.projects()[0].toMap()["id"].toString();
+  callBroker("submit",browserRequest(project,"decline-test"));QTRY_COMPARE(w.pendingRequests().size(),1);
+  w.preparePending(project,"decline-test");w.dismissReview();QVERIFY(w.reviewSummary().isEmpty());QVERIFY(w.pendingRequests().isEmpty());QVERIFY(w.operations().isEmpty());
+  callBroker("submit",browserRequest(project,"revoke-test"));QTRY_COMPARE(w.pendingRequests().size(),1);
+  w.preparePending(project,"revoke-test");w.revoke(project);QVERIFY(w.reviewSummary().isEmpty());w.authorize();QVERIFY(w.operations().isEmpty());QVERIFY(w.pendingRequests().isEmpty());
  }
 };
 QTEST_GUILESS_MAIN(WorkspaceTest)

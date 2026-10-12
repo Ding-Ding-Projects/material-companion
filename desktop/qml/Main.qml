@@ -13,6 +13,7 @@ ApplicationWindow {
  Material.accent: "#6750A4"
  property int page: workspace.settings.tab
  property string selectedProject: ""
+ property var reviewOrigin: reviewButton
  function tr(en, zh) { const revision = workspace.settings; return workspace.label(en, zh) }
  header: Rectangle {
   objectName: "shell.title"; height: 48; color: Material.backgroundColor
@@ -31,11 +32,11 @@ ApplicationWindow {
    objectName: "shell.tabs"; Layout.preferredWidth: shell.width < 1100 ? 160 : 224; Layout.fillHeight: true
    ColumnLayout { anchors.fill: parent
     Label { text: shell.tr("Workspace", "工作空間"); font.pixelSize: 20; font.bold: true }
-    Repeater { model: [shell.tr("Projects", "專案"),shell.tr("Text tools", "文字工具"),shell.tr("Operations", "操作紀錄"),shell.tr("Settings", "設定"),shell.tr("Help", "說明")]
+    Repeater { model: [shell.tr("Projects", "專案"),shell.tr("Text tools", "文字工具"),shell.tr("Operations", "操作紀錄")+(workspace.pendingRequests.length ? " ("+workspace.pendingRequests.length+")" : ""),shell.tr("Settings", "設定"),shell.tr("Help", "說明")]
      Button { required property int index; required property string modelData; text: modelData; Layout.fillWidth: true; checkable: true; checked: shell.page === index; onClicked: workspace.setSetting("tab",index); Accessible.role: Accessible.PageTab }
     }
     Item { Layout.fillHeight: true }
-    Label { text: shell.tr("Browser: disconnected\nNative workspace: local", "瀏覽器：未連接\n原生工作空間：本機"); wrapMode: Text.Wrap; Layout.fillWidth: true }
+    Label { objectName: "projects.connection"; text: workspace.transportReady ? shell.tr("Native transport: ready\nBrowser contact: unknown", "原生傳輸：就緒\n瀏覽器聯絡：未知") : shell.tr("Native transport: unavailable\nLocal tools remain available", "原生傳輸：未能使用\n本機工具仍可使用"); wrapMode: Text.Wrap; Layout.fillWidth: true }
    }
   }
   ScrollView { Layout.fillWidth: true; Layout.fillHeight: true; contentWidth: availableWidth
@@ -50,7 +51,7 @@ ApplicationWindow {
      Repeater { model: workspace.projects
       Frame { required property var modelData; Layout.fillWidth: true
        RowLayout { anchors.fill: parent
-        ColumnLayout { Layout.fillWidth: true; Label { text: modelData.name; font.bold: true } Label { text: modelData.scope; wrapMode: Text.Wrap; Layout.fillWidth: true } Label { text: modelData.enabled ? shell.tr("Grant active", "授權有效") : shell.tr("Grant revoked", "授權已撤銷") } }
+        ColumnLayout { Layout.fillWidth: true; Label { text: modelData.name; font.bold: true } Label { text: shell.tr("Project ID", "專案 ID")+": "+modelData.id; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true } Label { text: modelData.scope; wrapMode: Text.Wrap; Layout.fillWidth: true } Label { text: modelData.enabled ? shell.tr("Grant active", "授權有效") : shell.tr("Grant revoked", "授權已撤銷") } }
         Button { text: shell.tr("Use", "使用"); enabled: modelData.enabled; onClicked: { shell.selectedProject=modelData.id; workspace.setSetting("tab",1) } }
         Button { text: shell.tr("Revoke", "撤銷"); enabled: modelData.enabled; onClicked: workspace.revoke(modelData.id) }
        }
@@ -61,10 +62,19 @@ ApplicationWindow {
      Label { text: shell.selectedProject ? shell.tr("Selected project", "已選取專案") + ": " + shell.selectedProject : shell.tr("Select an active project from Projects first.", "請先在專案頁選取已授權專案。"); wrapMode: Text.Wrap; Layout.fillWidth: true }
      Label { text: shell.tr("Text stays in memory. History contains the digest, never the submitted content. Maximum 64 KiB UTF-8.", "文字只留在記憶體。紀錄只保存摘要，不保存輸入內容。UTF-8 上限為 64 KiB。"); wrapMode: Text.Wrap; Layout.fillWidth: true }
      TextArea { id: textInput; objectName: "tools.text"; placeholderText: shell.tr("Text to hash", "要雜湊的文字"); Layout.fillWidth: true; Layout.preferredHeight: 200; wrapMode: TextEdit.Wrap; selectByMouse: true; Accessible.name: placeholderText }
-     RowLayout { Button { text: shell.tr("Clear text", "清除文字"); onClicked: { textInput.clear(); textInput.forceActiveFocus() } } Button { id: reviewButton; objectName: "review.prepare"; text: shell.tr("Review SHA-256", "檢視 SHA-256"); highlighted: true; enabled: !!shell.selectedProject && !workspace.busy; onClicked: workspace.prepare(shell.selectedProject,textInput.text) } }
+     RowLayout { Button { text: shell.tr("Clear text", "清除文字"); onClicked: { textInput.clear(); textInput.forceActiveFocus() } } Button { id: reviewButton; objectName: "review.prepare"; text: shell.tr("Review SHA-256", "檢視 SHA-256"); highlighted: true; enabled: !!shell.selectedProject && !workspace.busy; onClicked: {shell.reviewOrigin=reviewButton;workspace.prepare(shell.selectedProject,textInput.text)} } }
      BusyIndicator { running: workspace.busy; visible: running; Accessible.name: shell.tr("Executing bounded SHA-256", "正在執行有界 SHA-256") }
     }
     ColumnLayout { visible: shell.page === 2; Layout.fillWidth: true; Layout.margins: 24
+     Label { text: shell.tr("Pending native reviews", "待處理原生檢視"); font.pixelSize: 20 }
+     Label { visible: workspace.pendingRequests.length === 0; text: shell.tr("No pending browser requests.", "尚未有待處理瀏覽器請求。") }
+     Repeater { model: workspace.pendingRequests
+      PendingRequestCard { id: pendingCard; required property var modelData; record: modelData; busy: workspace.busy; Layout.fillWidth: true
+       onReviewRequested: function(projectId,requestId){shell.reviewOrigin=pendingCard.reviewControl;workspace.preparePending(projectId,requestId)}
+       onWithdrawRequested: function(projectId,requestId){workspace.declinePending(projectId,requestId)}
+      }
+     }
+     Label { text: shell.tr("Durable jobs", "持久工作"); font.pixelSize: 20 }
      Label { visible: workspace.operations.length === 0; text: shell.tr("No accepted operations.", "尚未有獲接受操作。") }
      Repeater { model: workspace.operations
       Frame { required property var modelData; Layout.fillWidth: true; ColumnLayout { anchors.fill: parent; Label { text: "Job: " + (modelData.jobId || "unavailable"); wrapMode: Text.Wrap; Layout.fillWidth: true } Label { text: "State: " + (modelData.state || "unknown") } Label { text: JSON.stringify(modelData.result || {}); wrapMode: Text.WrapAnywhere; Layout.fillWidth: true } } }
@@ -91,10 +101,11 @@ ApplicationWindow {
   }
  }
  footer: Pane { visible: workspace.notice.length > 0; objectName: "workspace.notifications"; RowLayout { anchors.fill: parent; Label { Layout.fillWidth: true; text: workspace.notice; wrapMode: Text.WrapAnywhere; Accessible.role: Accessible.AlertMessage } Button { text: shell.tr("Dismiss", "關閉"); onClicked: workspace.dismissNotice() } } opacity: 1; Behavior on opacity { NumberAnimation { duration: workspace.settings.reducedMotion ? 0 : 150 } } }
- Dialog { id: reviewDialog; objectName: "review.dialog"; anchors.centerIn: parent; width: Math.min(shell.width-80,640); modal: true; title: shell.tr("Review exact operation", "檢視實際操作"); closePolicy: Popup.CloseOnEscape; visible: workspace.reviewSummary.length > 0
-  contentItem: ColumnLayout { Label { text: workspace.reviewSummary; wrapMode: Text.Wrap; Layout.fillWidth: true } RowLayout { Button { text: shell.tr("Cancel", "取消"); enabled: !workspace.busy; onClicked: workspace.dismissReview() } Button { text: shell.tr("Authorize this operation", "授權此操作"); highlighted: true; enabled: !workspace.busy; onClicked: workspace.authorize() } } }
+ Dialog { id: reviewDialog; objectName: "review.dialog"; anchors.centerIn: parent; width: Math.min(shell.width-80,640); height: Math.min(shell.height-80,600); modal: true; title: shell.tr("Review exact operation", "檢視實際操作"); closePolicy: Popup.CloseOnEscape; visible: workspace.reviewSummary.length > 0
+  contentItem: ScrollView { contentWidth: availableWidth; Label { width: parent.availableWidth; text: workspace.reviewSummary; wrapMode: Text.WrapAnywhere } }
+  footer: RowLayout { Button { text: shell.tr("Cancel", "取消"); enabled: !workspace.busy; onClicked: workspace.dismissReview() } Button { text: shell.tr("Authorize this operation", "授權此操作"); highlighted: true; enabled: !workspace.busy; onClicked: workspace.authorize() } }
   onRejected: workspace.dismissReview()
-  onClosed: reviewButton.forceActiveFocus()
+  onClosed: if (shell.reviewOrigin) shell.reviewOrigin.forceActiveFocus()
  }
  FileDialog { id: vocabularyPicker; nameFilters: ["JSON files (*.json)"]; onAccepted: workspace.loadVocabulary(selectedFile) }
 }
