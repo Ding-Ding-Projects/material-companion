@@ -36,6 +36,12 @@ assert.equal(data.wiki.state, "inventory-unverified");
 const assets = await readdir(path.join(root, "website/dist/assets"));
 assert(assets.some((a) => a.endsWith(".js")));
 assert(assets.some((a) => a.endsWith(".css")));
+const receipt=JSON.parse(await readFile(path.join(root,'website/dist/build-receipt.json'),'utf8'));
+const actual=[];async function outputs(dir,prefix=''){for(const e of await readdir(dir,{withFileTypes:true})){const p=prefix+e.name;if(e.isDirectory())await outputs(path.join(dir,e.name),p+'/');else if(p!=='build-receipt.json')actual.push(p);}}await outputs(path.join(root,'website/dist'));
+assert.deepEqual(actual.sort(),receipt.files.map(f=>f.path).sort(),'Exact output inventory must match producer receipt.');
+assert(actual.every(p=>p==='index.html'||p==='component-registry.json'||/^assets\/index-[\w-]+\.(css|js)$/.test(p)),'Unexpected output file is forbidden.');
+for(const f of receipt.files)assert.equal(createHash('sha256').update(await readFile(path.join(root,'website/dist',f.path))).digest('hex'),f.sha256,'Output hash mismatch.');
+assert.equal(receipt.sourceFrozen,true);
 console.log(
   `PASS website inventory: ${paths.length} complete articles; offline bootstrap assets; explicit unverified wiki.`,
 );
