@@ -8,12 +8,16 @@
 #include <QUuid>
 #include <QTimer>
 #include <stdexcept>
-Workspace::Workspace(QObject *parent, QString dataRoot):QObject(parent),m_store((dataRoot.isEmpty()?QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation):dataRoot)+"/settings.ini",QSettings::IniFormat){
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QFileInfo>
+#include <QRegularExpression>
+Workspace::Workspace(QObject *parent, QString dataRoot,std::unique_ptr<companion::Registration> registration,BrokerFactory brokerFactory):QObject(parent),m_store((dataRoot.isEmpty()?QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation):dataRoot)+"/settings.ini",QSettings::IniFormat){
  auto path=dataRoot.isEmpty()?QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation):dataRoot;
  try { if(!QDir().mkpath(path))throw std::runtime_error("store-unavailable");
  m_core=std::make_unique<companion::Core>(path+"/operations.sqlite");
  m_projects=m_store.value("projects").toList();refreshOperations();
- m_broker=std::make_unique<companion::Broker>(*m_core,this);
+ m_broker=brokerFactory?brokerFactory(*m_core,this):std::make_unique<companion::Broker>(*m_core,this);
  m_broker->attachReviewConsumer([this]{
   try{const auto previous=pendingCount();refreshPending();refreshOperations();
    if(pendingCount()>previous&&!m_busy)notify("A browser request awaits native review. Open Operations to inspect its exact target and effects.");
@@ -23,6 +27,8 @@ Workspace::Workspace(QObject *parent, QString dataRoot):QObject(parent),m_store(
  m_transportReady=m_broker->start();
  if(!m_transportReady)notify("Native browser transport unavailable: another listener may own the current-user endpoint. Local tools remain available.");
  } catch(...) {m_broker.reset();m_core.reset();failure("Open local operation store");}
+ try{m_registration=registration?std::move(registration):std::make_unique<companion::Registration>();m_registrationState=m_registration->inspect();}
+ catch(...){m_registrationState={{"state","unavailable"}};failure("Inspect native registration");}
 }
 QVariantList Workspace::projects()const{return m_projects;}
 QVariantList Workspace::operations()const{
@@ -48,7 +54,7 @@ void Workspace::refreshPending(){
 }
 void Workspace::failure(QString operation){
  QString reason="native-validation-or-store-unavailable";
- const QStringList safe={"store-unavailable","store-owned","store-ownership-lost","pending-unavailable","request-fields","missing-request-field","request-field-type","grant-generation","field-bound","text-bound","unsupported-action-binding","outside-scope","project-bound","review-lifetime","grant-stale","request-digest-mismatch","request-stale","review-invalid","review-consumed","execution-digest-mismatch","execution-state","execution-grant-stale","accept-rejected","pending-request-invalid"};
+ const QStringList safe={"store-unavailable","store-owned","store-ownership-lost","pending-unavailable","request-fields","missing-request-field","request-field-type","grant-generation","field-bound","text-bound","unsupported-action-binding","outside-scope","project-bound","review-lifetime","grant-stale","request-digest-mismatch","request-stale","review-invalid","review-consumed","execution-digest-mismatch","execution-state","execution-grant-stale","accept-rejected","pending-request-invalid","extension-id-invalid","host-executable-invalid","host-executable-unavailable","host-build-receipt-unavailable","host-build-receipt-mismatch","registration-config-unavailable","registration-config-invalid","registration-conflict","registration-owned","registration-review-stale","registration-readback-failed","registration-rollback-incomplete","registration-test-failure","registration-write-failed","registration-read-failed","registration-remove-incomplete"};
  if(std::current_exception()){try{std::rethrow_exception(std::current_exception());}catch(const std::exception &e){QString code=QString::fromUtf8(e.what());if(safe.contains(code))reason=code;}catch(...){}}
  notify(operation+": "+reason+". No success is claimed; inspect durable operation history before retrying.");
 }
@@ -155,6 +161,64 @@ QString Workspace::displayValue(QString value)const{
  auto encoded=QString::fromUtf8(QJsonDocument(QJsonArray{visible}).toJson(QJsonDocument::Compact));
  return encoded.mid(1,encoded.size()-2);
 }
+QString Workspace::verifiedHostPath()const{
+ const QDir app(QCoreApplication::applicationDirPath());
+ QStringList candidates={app.absoluteFilePath("../companion-host.exe"),app.absoluteFilePath("companion-host.exe")};
+ for(const auto &path:candidates){
+  QFileInfo info(path);if(!info.exists())continue;
+  if(!info.isFile()||info.isSymLink())throw std::runtime_error("host-executable-invalid");
+  const auto executable=info.canonicalFilePath();const QDir package(info.absolutePath());
+  QFile receipt(package.absoluteFilePath("build-receipt.json"));
+  if(!receipt.open(QIODevice::ReadOnly)||receipt.size()>4194304)throw std::runtime_error("host-build-receipt-unavailable");
+  const auto record=QJsonDocument::fromJson(receipt.readAll()).object();QString expected;
+  for(const auto &value:record["files"].toArray()){const auto file=value.toObject();if(file["file"]=="companion-host.exe")expected=file["sha256"].toString();}
+  QFile binary(executable);QCryptographicHash hash(QCryptographicHash::Sha256);
+  if(expected.size()!=64||!binary.open(QIODevice::ReadOnly)||!hash.addData(&binary)||QString::fromLatin1(hash.result().toHex())!=expected)throw std::runtime_error("host-build-receipt-mismatch");
+  return executable;
+ }
+ throw std::runtime_error("host-executable-unavailable");
+}
+void Workspace::prepareRegistration(QString extensionId,bool remove){
+ if(m_registrationBusy||m_busy)return;
+ try{
+  if(!m_registration)throw std::runtime_error("registration-config-unavailable");
+  if(!QRegularExpression("^[a-p]{32}$").match(extensionId).hasMatch())throw std::runtime_error("extension-id-invalid");
+  const auto before=m_registration->inspect();
+  if(before["state"]=="conflict"||before["state"]=="incomplete")throw std::runtime_error("registration-conflict");
+  if(remove&&(before["state"]!="registered"||before["extensionId"]!=extensionId))throw std::runtime_error("registration-conflict");
+  m_registrationHost=remove?before["hostPath"].toString():verifiedHostPath();
+  m_registrationId=extensionId;m_registrationRemove=remove;m_registrationBefore=before;
+  m_registrationSummary=label(remove?"Remove current-user native host registration":"Register current-user native host",remove?"移除目前使用者原生主機註冊":"註冊目前使用者原生主機")+"\n"+
+   label("Exact extension ID","實際擴充功能 ID")+": "+displayValue(extensionId)+"\n"+
+   label("Allowed manifest origin","允許的資訊清單來源")+": "+displayValue("chrome-extension://"+extensionId+"/")+"\n"+
+   label(remove?"Registered host path":"Verified host path",remove?"已註冊主機路徑":"已驗證主機路徑")+": "+displayValue(m_registrationHost)+"\n"+
+   label("Current-user registry and manifest targets","目前使用者登錄與資訊清單目標")+":\n"+QString::fromUtf8(QJsonDocument(before).toJson(QJsonDocument::Indented))+"\n"+
+   label("This permission only changes native-host registration. It does not approve pending operations.","此權限只會更改原生主機註冊，不會授權待處理操作。");
+  emit changed();
+ }catch(...){m_registrationSummary.clear();failure("Prepare native registration");}
+}
+void Workspace::confirmRegistration(){
+ if(m_registrationBusy||m_registrationSummary.isEmpty())return;
+ m_registrationBusy=true;emit changed();
+ QTimer::singleShot(0,this,[this]{
+  bool mutationInvoked=false;
+  try{
+   if(!m_registration||m_registration->inspect()!=m_registrationBefore)throw std::runtime_error("registration-review-stale");
+   if(!m_registrationRemove&&verifiedHostPath()!=m_registrationHost)throw std::runtime_error("host-build-receipt-mismatch");
+   mutationInvoked=true;
+   const auto result=m_registrationRemove?m_registration->unregisterHost(m_registrationId,true):m_registration->registerHost(m_registrationId,m_registrationHost,true);
+   m_registrationState=m_registration->inspect();const auto wanted=m_registrationRemove?QString("unregistered"):QString("registered");
+   if(m_registrationState["state"]!=wanted)throw std::runtime_error("registration-readback-failed");
+   m_registrationState["rollbackState"]=m_registration->lastMutationResult()["rollbackState"];
+   m_registrationSummary.clear();m_registrationBusy=false;
+   notify("Native registration: "+result["state"].toString()+". Readback: "+wanted+". Operation approval remains separate.");
+  }catch(...){m_registrationSummary.clear();m_registrationBusy=false;
+   try{m_registrationState=m_registration->inspect();m_registrationState["rollbackState"]=mutationInvoked?m_registration->lastMutationResult()["rollbackState"]:QJsonValue("not-needed");}catch(...){m_registrationState={{"state","unknown"},{"rollbackState","unknown"}};}
+   failure("Change native registration");
+  }
+ });
+}
+void Workspace::dismissRegistrationReview(){if(!m_registrationBusy&&!m_registrationSummary.isEmpty()){m_registrationSummary.clear();notify("Native registration review cancelled. No registration changes authorized.");}}
 QString Workspace::humorCopy()const{
  const QStringList en={"Text remains local.","Text remains local. No travel itinerary needed.","Text remains local. The cloud can take a break.","Text remains local. It already has a perfectly good chair here.","Text remains local. Sending it sightseeing would only create paperwork."};
  const QStringList zh={"文字留在本機。","文字留喺本機，唔使訂車票。","文字留喺本機，雲端可以休息。","文字留喺本機，呢度已經有張好椅。","文字留喺本機，送佢去旅行只會多咗手續。"};

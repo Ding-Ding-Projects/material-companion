@@ -6,6 +6,11 @@
 #include <QLocalSocket>
 #include <QEventLoop>
 #include <QTimer>
+#include <QUuid>
+#include <QScopeGuard>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 #include "protocol.h"
 #include "workspace.h"
 static QJsonObject callBroker(QString method,QJsonObject request){
@@ -86,6 +91,42 @@ private slots:
   w.preparePending(project,"withdraw-test");QVERIFY(!w.reviewSummary().isEmpty());
   QCOMPARE(callBroker("cancel",{{"projectId",project},{"requestId","withdraw-test"}})["state"].toString(),"cancelled");
   QTRY_VERIFY(w.reviewSummary().isEmpty());w.authorize();QVERIFY(w.operations().isEmpty());QCOMPARE(w.pendingCount(),0);
+ }
+ void originalPendingExpiryIsCheckedAtAuthorization(){
+  QTemporaryDir root;companion::Broker *broker=nullptr;
+  Workspace w(nullptr,root.path(),{},[&](companion::Core &core,QObject *parent){auto result=std::make_unique<companion::Broker>(core,parent);broker=result.get();return result;});
+  QVERIFY(w.transportReady());w.createProject("Expiry test","https://example.com/project");const auto project=w.projects()[0].toMap()["id"].toString();
+  callBroker("submit",browserRequest(project,"expired-held-review"));QTRY_COMPARE(w.pendingCount(),1);
+  w.preparePending(project,"expired-held-review");QVERIFY(!w.reviewSummary().isEmpty());
+  broker->expireForTest();w.authorize();QTRY_VERIFY(!w.busy());
+  QVERIFY(w.operations().isEmpty());QVERIFY(w.reviewSummary().isEmpty());QCOMPARE(w.pendingCount(),0);
+ }
+ void reviewedRegistrationUsesDisposableKeysAndSeparatesApproval(){
+  QTemporaryDir root;const auto prefix="Software\\MaterialCompanionTests\\"+QUuid::createUuid().toString(QUuid::WithoutBraces);
+  const auto id=QString(32,'a');auto registration=std::make_unique<companion::Registration>(companion::Registration::forTest(root.path()+"/registration",prefix));auto *native=registration.get();
+  Workspace w(nullptr,root.path(),std::move(registration));
+  auto cleanup=qScopeGuard([&]{try{if(native->inspect()["state"]=="registered")native->unregisterHost(id,true);}catch(...){QTest::qFail("Disposable registration cleanup failed",__FILE__,__LINE__);}
+#ifdef Q_OS_WIN
+   RegDeleteTreeW(HKEY_CURRENT_USER,reinterpret_cast<LPCWSTR>(prefix.utf16()));
+#endif
+  });
+  w.prepareRegistration(id,false);QVERIFY(!w.registrationSummary().isEmpty());QVERIFY(w.registrationSummary().contains("MaterialCompanionTests"));
+  QCOMPARE(native->inspect()["state"].toString(),"unregistered");w.dismissRegistrationReview();QCOMPARE(native->inspect()["state"].toString(),"unregistered");
+  w.prepareRegistration(id,false);w.confirmRegistration();QTRY_VERIFY(!w.registrationBusy());QCOMPARE(w.registrationState()["state"].toString(),"registered");QVERIFY(w.operations().isEmpty());
+  w.prepareRegistration(id,true);w.dismissRegistrationReview();QCOMPARE(w.registrationState()["state"].toString(),"registered");
+  w.prepareRegistration(id,true);w.confirmRegistration();QTRY_VERIFY(!w.registrationBusy());QCOMPARE(w.registrationState()["state"].toString(),"unregistered");
+ }
+ void registrationRollbackIsReportedAfterInjectedFailure(){
+  QTemporaryDir root;const auto prefix="Software\\MaterialCompanionTests\\"+QUuid::createUuid().toString(QUuid::WithoutBraces);
+  auto registration=std::make_unique<companion::Registration>(companion::Registration::forTest(root.path()+"/registration",prefix));auto *native=registration.get();native->failAfterFirstMutationForTest();
+  Workspace w(nullptr,root.path(),std::move(registration));
+  auto cleanup=qScopeGuard([&]{
+#ifdef Q_OS_WIN
+   RegDeleteTreeW(HKEY_CURRENT_USER,reinterpret_cast<LPCWSTR>(prefix.utf16()));
+#endif
+  });
+  w.prepareRegistration(QString(32,'b'),false);QVERIFY(!w.registrationSummary().isEmpty());w.confirmRegistration();QTRY_VERIFY(!w.registrationBusy());
+  QCOMPARE(w.registrationState()["state"].toString(),"unregistered");QCOMPARE(w.registrationState()["rollbackState"].toString(),"restored");QVERIFY(w.operations().isEmpty());
  }
 };
 QTEST_GUILESS_MAIN(WorkspaceTest)

@@ -95,6 +95,20 @@ ApplicationWindow {
      Button { text: shell.tr("Load local vocabulary JSON", "載入本機用語 JSON"); onClicked: vocabularyPicker.open() }
      Button { text: shell.tr("Restore original wording", "還原原有用語"); enabled: workspace.settings.vocabularyLoaded; onClicked: workspace.clearVocabulary() }
      Label { textFormat: Text.PlainText; text: shell.tr("Display wording is session-only. It never changes operation records or browser page content.", "顯示用語只適用於本次使用，不會更改操作紀錄或瀏覽器網頁內容。"); wrapMode: Text.Wrap; Layout.fillWidth: true }
+     Frame { objectName: "registration.settings"; Layout.fillWidth: true
+      ColumnLayout { anchors.fill: parent
+       Label { textFormat: Text.PlainText; text: shell.tr("Native browser host registration", "原生瀏覽器主機註冊"); font.pixelSize: 20 }
+       Label { textFormat: Text.PlainText; text: shell.tr("Readback state", "讀回狀態")+": "+(workspace.registrationState.state || "unknown"); wrapMode: Text.Wrap; Layout.fillWidth: true }
+       Label { textFormat: Text.PlainText; text: shell.tr("Rollback state", "回復狀態")+": "+(workspace.registrationState.rollbackState || "not-reported"); wrapMode: Text.Wrap; Layout.fillWidth: true }
+       Label { textFormat: Text.PlainText; text: shell.tr("Supply the exact ID from the installed extension. Native review shows the current-user Chrome and Edge targets before any change.", "輸入已安裝擴充功能的實際 ID。任何更改前，原生檢視會顯示目前使用者的 Chrome 與 Edge 目標。"); wrapMode: Text.Wrap; Layout.fillWidth: true }
+       CareField { id: registrationId; objectName: "registration.extension-id"; placeholderText: shell.tr("Extension ID (32 letters a–p)", "擴充功能 ID（32 個 a–p 字母）"); text: workspace.registrationState.extensionId || ""; Layout.fillWidth: true }
+       RowLayout {
+        Button { id: registrationReviewButton; objectName: "registration.prepare-register"; text: shell.tr("Review registration", "檢視註冊"); enabled: !workspace.registrationBusy&&!workspace.busy; onClicked: workspace.prepareRegistration(registrationId.text,false) }
+        Button { objectName: "registration.prepare-unregister"; text: shell.tr("Review removal", "檢視移除"); enabled: !workspace.registrationBusy&&!workspace.busy&&workspace.registrationState.state === "registered"; onClicked: workspace.prepareRegistration(registrationId.text,true) }
+       }
+       BusyIndicator { running: workspace.registrationBusy; visible: running; Accessible.name: shell.tr("Updating native host registration", "正在更新原生主機註冊") }
+      }
+     }
     }
     Label { textFormat: Text.PlainText; visible: shell.page === 4; Layout.margins: 24; Layout.fillWidth: true; wrapMode: Text.Wrap; text: shell.tr("Create a project, select it, enter text, review exact effects and authorize locally. The browser bridge is not connected by this workspace build. Broader appearance, locks, file conversion, model and server management are not implemented.", "建立專案並選取，輸入文字，檢視實際效果，再於本機授權。此版本工作空間未連接瀏覽器橋接。完整外觀、鎖定、檔案轉換、模型及伺服器管理尚未實作。") }
    }
@@ -108,4 +122,13 @@ ApplicationWindow {
   onClosed: {if (shell.reviewOrigin) shell.reviewOrigin.forceActiveFocus();else if(destinations.itemAt(shell.page))destinations.itemAt(shell.page).forceActiveFocus()}
  }
  FileDialog { id: vocabularyPicker; nameFilters: ["JSON files (*.json)"]; onAccepted: workspace.loadVocabulary(selectedFile) }
+ Dialog { id: registrationDialog; objectName: "registration.review"; anchors.centerIn: parent; width: Math.min(shell.width-80,760); height: Math.min(shell.height-80,640); modal: true; title: shell.tr("Review native host registration", "檢視原生主機註冊"); closePolicy: Popup.CloseOnEscape; visible: workspace.registrationSummary.length > 0
+  contentItem: ScrollView { contentWidth: availableWidth; Label { textFormat: Text.PlainText; width: parent.availableWidth; text: workspace.registrationSummary; wrapMode: Text.WrapAnywhere } }
+  footer: RowLayout {
+   Button { text: shell.tr("Cancel", "取消"); enabled: !workspace.registrationBusy; onClicked: workspace.dismissRegistrationReview() }
+   Button { objectName: "registration.confirm"; text: shell.tr("Confirm this registration change", "確認此註冊更改"); highlighted: true; enabled: !workspace.registrationBusy; onClicked: workspace.confirmRegistration() }
+  }
+  onRejected: workspace.dismissRegistrationReview()
+  onClosed: registrationReviewButton.forceActiveFocus()
+ }
 }
