@@ -277,6 +277,8 @@ class CompanionDocs extends LitElement {
     parsed = parsed.replace(
       /href="([^"#][^"]*\.md)(#[^"]*)?"/g,
       (_, target: string, anchor: string = "") => {
+        if (/^[a-z][a-z\d+.-]*:|^\/\//i.test(target))
+          return `href="${target}${anchor}"`;
         const parts = a.source.split("/");
         parts.pop();
         for (const piece of target.split("/"))
@@ -285,6 +287,10 @@ class CompanionDocs extends LitElement {
         const destination = parts.join("/").replace(/\.md$/, "");
         return `href="#article/${destination}${anchor ? "@" + anchor.slice(1) : ""}"`;
       },
+    );
+    parsed = parsed.replace(
+      /href="#(?!article\/)([^"]+)"/g,
+      (_, anchor: string) => `href="#article/${a.id}@${anchor}"`,
     );
     parsed = parsed.replace(
       /<h([1-6])>(.*?)<\/h\1>/g,
@@ -625,7 +631,13 @@ class CompanionDocs extends LitElement {
     }
   }
   render() {
-    return html`<a class="skip" href="#main-content"
+    return html`<a
+        class="skip"
+        href="#main-content"
+        @click=${(e: Event) => {
+          e.preventDefault();
+          this.querySelector<HTMLElement>("main")?.focus();
+        }}
         >${this.t("Skip to content", "跳至內容")}</a
       >
       <header class="topbar">

@@ -1,9 +1,47 @@
-import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
+import {
+  readFile,
+  writeFile,
+  mkdir,
+  readdir,
+  rename,
+  stat,
+} from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const tracked = execFileSync("git", ["ls-files", "-z"], {
+  cwd: root,
+  encoding: "utf8",
+})
+  .split("\0")
+  .filter(Boolean);
+async function inputs() {
+  const rows = [];
+  for (const p of tracked) {
+    if (
+      p.startsWith("docs/") ||
+      p.startsWith("website/") ||
+      p === "scripts/build-web.mjs" ||
+      p === "build.bat"
+    )
+      rows.push({
+        path: p,
+        sha256: createHash("sha256")
+          .update(await readFile(path.join(root, p)))
+          .digest("hex"),
+      });
+  }
+  return {
+    source: execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: root,
+      encoding: "utf8",
+    }).trim(),
+    files: rows,
+  };
+}
+const before = await inputs();
 const articles = [];
 async function scan(dir) {
   for (const e of await readdir(path.join(root, dir), {
@@ -61,9 +99,11 @@ if (process.argv.includes("--prepare-content-only")) {
   process.exit(0);
 }
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+const staging = path.join(root, ".cache", "website-producers", randomUUID());
+await mkdir(staging, { recursive: true });
 for (const args of [
   ["ci", "--no-audit", "--no-fund"],
-  ["run", "build"],
+  ["run", "build", "--", "--outDir", staging],
 ]) {
   const p = spawnSync(npm, args, {
     cwd: path.join(root, "website"),
@@ -72,6 +112,37 @@ for (const args of [
   });
   if (p.status !== 0) process.exit(p.status || 1);
 }
+const after = await inputs();
+if (JSON.stringify(before) !== JSON.stringify(after))
+  throw new Error(
+    "Website source changed during the producer; output is not accepted.",
+  );
+const outputs = [];
+async function outputInventory(dir, prefix = "") {
+  for (const e of await readdir(dir, { withFileTypes: true })) {
+    const p = prefix + e.name;
+    if (e.isDirectory()) await outputInventory(path.join(dir, e.name), p + "/");
+    else
+      outputs.push({
+        path: p,
+        sha256: createHash("sha256")
+          .update(await readFile(path.join(dir, e.name)))
+          .digest("hex"),
+      });
+  }
+}
+await outputInventory(staging);
+const dist = path.join(root, "website", "dist");
+try {
+  await stat(dist);
+  await rename(
+    dist,
+    path.join(root, ".cache", "website-producers", "previous-" + randomUUID()),
+  );
+} catch (e) {
+  if (e.code !== "ENOENT") throw e;
+}
+await rename(staging, dist);
 await writeFile(
   path.join(root, "website/dist/build-receipt.json"),
   JSON.stringify(
@@ -86,6 +157,9 @@ await writeFile(
         sha256,
       })),
       wiki: "inventory-unverified",
+      inputs: before,
+      files: outputs,
+      sourceFrozen: true,
     },
     null,
     2,

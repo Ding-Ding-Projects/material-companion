@@ -15,7 +15,7 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,7 +23,8 @@ jobs:
           node-version: '24'
       - uses: actions/configure-pages@v5
       - name: Bundle documentation
-        run: node scripts/build-web.mjs
+        shell: cmd
+        run: build.bat --web-only
       - uses: actions/upload-pages-artifact@v3
         with:
           path: website/dist
