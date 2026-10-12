@@ -62,6 +62,8 @@ private slots:
   const auto request=browserRequest(project,"pending-native-test");
   const auto submitted=callBroker("submit",request);QVERIFY(!submitted.isEmpty());
   QTRY_COMPARE(w.pendingRequests().size(),1);QVERIFY(w.operations().isEmpty());
+  QCOMPARE(callBroker("approve",request)["state"].toString(),"rejected");QVERIFY(w.operations().isEmpty());
+  auto altered=request;altered["text"]="changed";QCOMPARE(callBroker("submit",altered)["state"].toString(),"rejected");
   w.preparePending(project,"pending-native-test");QVERIFY(w.reviewSummary().contains("browser-document"));QVERIFY(w.reviewSummary().contains("https://example.com/project/page"));
   w.authorize();QTRY_VERIFY(!w.busy());QCOMPARE(w.operations().size(),1);QCOMPARE(w.operations()[0].toMap()["state"].toString(),"succeeded");QVERIFY(w.pendingRequests().isEmpty());
   const auto identity=QJsonObject{{"projectId",project},{"requestId","pending-native-test"}};
@@ -72,9 +74,17 @@ private slots:
   QTemporaryDir root;Workspace w(nullptr,root.path());QVERIFY(w.transportReady());
   w.createProject("Browser cancel","https://example.com/project");const auto project=w.projects()[0].toMap()["id"].toString();
   callBroker("submit",browserRequest(project,"decline-test"));QTRY_COMPARE(w.pendingRequests().size(),1);
-  w.preparePending(project,"decline-test");w.dismissReview();QVERIFY(w.reviewSummary().isEmpty());QVERIFY(w.pendingRequests().isEmpty());QVERIFY(w.operations().isEmpty());
-  callBroker("submit",browserRequest(project,"revoke-test"));QTRY_COMPARE(w.pendingRequests().size(),1);
-  w.preparePending(project,"revoke-test");w.revoke(project);QVERIFY(w.reviewSummary().isEmpty());w.authorize();QVERIFY(w.operations().isEmpty());QVERIFY(w.pendingRequests().isEmpty());
+  w.preparePending(project,"decline-test");w.dismissReview();QVERIFY(w.reviewSummary().isEmpty());QCOMPARE(w.pendingCount(),0);QVERIFY(w.operations().isEmpty());
+  callBroker("submit",browserRequest(project,"revoke-test"));QTRY_COMPARE(w.pendingCount(),1);
+  w.preparePending(project,"revoke-test");w.revoke(project);QVERIFY(w.reviewSummary().isEmpty());w.authorize();QVERIFY(w.operations().isEmpty());QCOMPARE(w.pendingCount(),0);
+ }
+ void browserCancellationInvalidatesOpenReview(){
+  QTemporaryDir root;Workspace w(nullptr,root.path());QVERIFY(w.transportReady());
+  w.createProject("Browser withdrawal","https://example.com/project");const auto project=w.projects()[0].toMap()["id"].toString();
+  callBroker("submit",browserRequest(project,"withdraw-test"));QTRY_COMPARE(w.pendingCount(),1);
+  w.preparePending(project,"withdraw-test");QVERIFY(!w.reviewSummary().isEmpty());
+  QCOMPARE(callBroker("cancel",{{"projectId",project},{"requestId","withdraw-test"}})["state"].toString(),"cancelled");
+  QTRY_VERIFY(w.reviewSummary().isEmpty());w.authorize();QVERIFY(w.operations().isEmpty());QCOMPARE(w.pendingCount(),0);
  }
 };
 QTEST_GUILESS_MAIN(WorkspaceTest)

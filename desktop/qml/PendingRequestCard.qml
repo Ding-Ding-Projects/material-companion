@@ -19,6 +19,7 @@ Frame {
   Label { text: card.tr("Scope", "範圍")+": "+card.record.scope; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
   Label { text: card.tr("Target URL", "目標 URL")+": "+card.record.url; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
   Label { text: card.tr("State", "狀態")+": "+card.record.state; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
+  Label { text: card.tr("Expires (Unix seconds)", "到期時間（Unix 秒）")+": "+card.record.expiresAt; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
   RowLayout {
    Button { id: openReview; objectName: "review.pending-open"; text: card.tr("Review exact request", "檢視實際請求"); highlighted: true; enabled: !card.busy && card.record.state === "pending"; onClicked: card.reviewRequested(card.record.projectId,card.record.requestId) }
    Button { objectName: "review.pending-withdraw"; text: card.tr("Decline request", "拒絕請求"); enabled: !card.busy && card.record.state === "pending"; onClicked: card.withdrawRequested(card.record.projectId,card.record.requestId) }

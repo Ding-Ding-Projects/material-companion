@@ -15,8 +15,8 @@ Workspace::Workspace(QObject *parent, QString dataRoot):QObject(parent),m_store(
  m_projects=m_store.value("projects").toList();refreshOperations();
  m_broker=std::make_unique<companion::Broker>(*m_core,this);
  m_broker->attachReviewConsumer([this]{
-  try{const auto previous=m_pending.size();refreshPending();refreshOperations();
-   if(m_pending.size()>previous&&!m_busy)notify("A browser request awaits native review. Open Operations to inspect its exact target and effects.");
+  try{const auto previous=pendingCount();refreshPending();refreshOperations();
+   if(pendingCount()>previous&&!m_busy)notify("A browser request awaits native review. Open Operations to inspect its exact target and effects.");
    else emit changed();
   }catch(...){failure("Refresh native requests");}
  });
@@ -48,7 +48,7 @@ void Workspace::refreshPending(){
 }
 void Workspace::failure(QString operation){
  QString reason="native-validation-or-store-unavailable";
- const QStringList safe={"store-unavailable","store-owned","request-fields","missing-request-field","request-field-type","grant-generation","field-bound","text-bound","unsupported-action-binding","outside-scope","project-bound","review-lifetime","grant-stale","request-digest-mismatch","request-stale","review-invalid","review-consumed","execution-digest-mismatch","execution-state","execution-grant-stale","accept-rejected","pending-request-invalid"};
+ const QStringList safe={"store-unavailable","store-owned","store-ownership-lost","pending-unavailable","request-fields","missing-request-field","request-field-type","grant-generation","field-bound","text-bound","unsupported-action-binding","outside-scope","project-bound","review-lifetime","grant-stale","request-digest-mismatch","request-stale","review-invalid","review-consumed","execution-digest-mismatch","execution-state","execution-grant-stale","accept-rejected","pending-request-invalid"};
  if(std::current_exception()){try{std::rethrow_exception(std::current_exception());}catch(const std::exception &e){QString code=QString::fromUtf8(e.what());if(safe.contains(code))reason=code;}catch(...){}}
  notify(operation+": "+reason+". No success is claimed; inspect durable operation history before retrying.");
 }

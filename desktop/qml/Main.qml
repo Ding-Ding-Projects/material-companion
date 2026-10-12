@@ -32,7 +32,7 @@ ApplicationWindow {
    objectName: "shell.tabs"; Layout.preferredWidth: shell.width < 1100 ? 160 : 224; Layout.fillHeight: true
    ColumnLayout { anchors.fill: parent
     Label { text: shell.tr("Workspace", "工作空間"); font.pixelSize: 20; font.bold: true }
-    Repeater { id: destinations; model: [shell.tr("Projects", "專案"),shell.tr("Text tools", "文字工具"),shell.tr("Operations", "操作紀錄")+(workspace.pendingRequests.length ? " ("+workspace.pendingRequests.length+")" : ""),shell.tr("Settings", "設定"),shell.tr("Help", "說明")]
+    Repeater { id: destinations; model: [shell.tr("Projects", "專案"),shell.tr("Text tools", "文字工具"),shell.tr("Operations", "操作紀錄")+(workspace.pendingCount ? " ("+workspace.pendingCount+")" : ""),shell.tr("Settings", "設定"),shell.tr("Help", "說明")]
      Button { required property int index; required property string modelData; text: modelData; Layout.fillWidth: true; checkable: true; checked: shell.page === index; onClicked: workspace.setSetting("tab",index); Accessible.role: Accessible.PageTab }
     }
     Item { Layout.fillHeight: true }

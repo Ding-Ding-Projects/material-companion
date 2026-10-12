@@ -17,6 +17,7 @@ class Workspace final : public QObject {
  Q_PROPERTY(QString reviewSummary READ reviewSummary NOTIFY changed)
  Q_PROPERTY(QVariantList pendingRequests READ pendingRequests NOTIFY changed)
  Q_PROPERTY(bool transportReady READ transportReady NOTIFY changed)
+ Q_PROPERTY(int pendingCount READ pendingCount NOTIFY changed)
 public:
  explicit Workspace(QObject *parent=nullptr, QString dataRoot={});
  QVariantList projects() const; QVariantList operations() const;
@@ -24,6 +25,7 @@ public:
  bool busy()const{return m_busy;} QString reviewSummary()const;
  QVariantList pendingRequests()const{return m_pending;}
  bool transportReady()const{return m_transportReady;}
+ int pendingCount()const{int count=0;for(const auto &row:m_pending)if(row.toMap()["state"]=="pending")++count;return count;}
  Q_INVOKABLE void createProject(QString name,QString scope);
  Q_INVOKABLE void revoke(QString project);
  Q_INVOKABLE void prepare(QString project,QString text);
