@@ -23,6 +23,16 @@ static void validate(const QJsonObject &r) {
  if(!matches(r["scope"].toString(),r["url"].toString())) fail("outside-scope");
 }
 void Core::validateRequest(const QJsonObject &request) { validate(request); }
+QJsonObject Core::projectGrant(const QString &project) {
+ assertOwner(); QSqlQuery q(db); q.prepare("SELECT scope,generation,enabled FROM projects WHERE id=?"); q.addBindValue(project); run(q);
+ if(!q.next()) return {}; return {{"scope",q.value(0).toString()},{"generation",q.value(1).toInt()},{"enabled",q.value(2).toBool()}};
+}
+QJsonObject Core::inspectRequest(const QJsonObject &request) {
+ validate(request); assertOwner(); auto grant=projectGrant(request["projectId"].toString());
+ if(!grant["enabled"].toBool()||grant["scope"]!=request["scope"]||grant["generation"]!=request["grantGeneration"]) fail("grant-stale");
+ QSqlQuery q(db); q.prepare("SELECT digest,created FROM jobs WHERE project=? AND request=?"); q.addBindValue(request["projectId"].toString()); q.addBindValue(request["requestId"].toString()); run(q);
+ if(!q.next()) return {{"state","unknown"}}; if(q.value(0).toString()!=digest(request)) fail("request-digest-mismatch"); if(q.value(1).toLongLong()+86400<QDateTime::currentSecsSinceEpoch()) fail("request-stale"); return query(request["projectId"].toString(),request["requestId"].toString());
+}
 void Core::assertOwner() const { qint64 pid=0; QString host,app; if(!ownership||!QFileInfo::exists(ownershipPath)||!ownership->isLocked()||!ownership->getLockInfo(&pid,&host,&app)||pid!=QCoreApplication::applicationPid()) fail("store-ownership-lost"); }
 void Core::sql(const QString &statement) { assertOwner(); QSqlQuery q(db); if(!q.exec(statement)) fail(q.lastError().text()); }
 Core::Core(const QString &path):session(QUuid::createUuid().toString(QUuid::WithoutBraces)) {

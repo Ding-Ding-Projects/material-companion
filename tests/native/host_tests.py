@@ -6,11 +6,16 @@ import struct
 import subprocess
 import time
 import tempfile
+import csv
 
 root = Path(__file__).resolve().parents[2]
 binary = root / 'build' / 'native'
 flags = subprocess.CREATE_NO_WINDOW
-env = dict(os.environ, MATERIAL_COMPANION_EXTENSION_ID='a' * 32)
+config_directory = tempfile.TemporaryDirectory(prefix='companion-host-config-')
+sid = next(csv.reader(subprocess.check_output(['whoami', '/user', '/fo', 'csv', '/nh'], creationflags=flags).decode().strip().splitlines()))[1]
+config_path = Path(config_directory.name) / 'config.json'
+config_path.write_text(json.dumps({'schemaVersion': 1, 'extensionId': 'a' * 32, 'hostName': 'org.material_companion.host', 'ownerSid': sid}, sort_keys=True, separators=(',', ':')), encoding='utf-8')
+env = dict(os.environ, MATERIAL_COMPANION_HOST_CONFIG=str(config_path))
 
 def call(payload, origin='chrome-extension://' + 'a' * 32 + '/'):
     return subprocess.run([str(binary / 'companion-host.exe'), origin], input=payload,
@@ -35,13 +40,13 @@ try:
     duplicate = subprocess.run([str(binary / 'companion-service.exe'), '--data-root', temporary_store.name], env=env, creationflags=flags, capture_output=True, timeout=5)
     assert duplicate.returncode != 0
     assert service.poll() is None
-    data = json.dumps({'method': 'query', 'request': {'projectId': 'fixture', 'requestId': 'absent'},
+    data = json.dumps({'method': 'hello', 'request': {},
                        'version': 1}, sort_keys=True, separators=(',', ':')).encode()
     answer = call(frame(data))
     assert answer.returncode == 0, answer.returncode
     size = struct.unpack('<I', answer.stdout[:4])[0]
     assert size == len(answer.stdout) - 4
-    assert json.loads(answer.stdout[4:]) == {'state': 'unknown', 'version': 1}
+    assert json.loads(answer.stdout[4:]) == {'state': 'ready', 'version': 1, 'capabilities': ['text.sha256'], 'reviewTransport': 'unavailable'}
     invalid_submit = b'{"method":"submit","request":{},"version":1}'
     answer = call(frame(invalid_submit))
     assert json.loads(answer.stdout[4:])['state'] == 'rejected'
@@ -50,3 +55,4 @@ finally:
     service.terminate()
     service.wait(timeout=5)
     temporary_store.cleanup()
+    config_directory.cleanup()
