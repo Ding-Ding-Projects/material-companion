@@ -1,10 +1,17 @@
 #include "core.h"
 #include "protocol.h"
+#include "broker.h"
+#include "registration.h"
 #include <QCoreApplication>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QFile>
 #include <QSqlQuery>
+#include <QFileInfo>
+#include <QUuid>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 #include <cstdio>
 #include <stdexcept>
 static int count=0;
@@ -57,6 +64,42 @@ int main(int argc,char **argv) {
    // The test-only target releases its real lease. Production has no release
    // API and Windows can prevent deletion of an actively held lock file.
    core.releaseOwnershipForTest(); rejects([&]{core.listJobs();});
+  }
+  {
+   Core core(temp.path()+"/broker.sqlite"); core.enableProject("p1","https://example.com/project"); r["grantGeneration"]=1; r["requestId"]="browser1";
+   Broker broker(core); check(broker.dispatch({{"version",1},{"method","hello"},{"request",QJsonObject{}}})["reviewTransport"]=="unavailable");
+   check(broker.dispatch({{"version",1},{"method","submit"},{"request",r}})["state"]=="review-unavailable");
+   int notifications=0; broker.attachReviewConsumer([&]{++notifications; broker.pendingRequests();});
+   auto envelope=QJsonObject{{"version",1},{"method","submit"},{"request",r}}; auto first=broker.dispatch(envelope); check(first["state"]=="pending"); check(broker.dispatch(envelope)["pendingId"]==first["pendingId"]); check(core.listJobs().isEmpty());
+   auto mismatch=r; mismatch["text"]="changed"; rejects([&]{broker.dispatch({{"version",1},{"method","submit"},{"request",mismatch}});});
+   check(broker.pendingRequest("p1","browser1")==r); check(!broker.pendingRequests()[0].toObject().contains("text"));
+   QCoreApplication::processEvents(); check(notifications==1);
+   auto review=core.review(broker.pendingRequest("p1","browser1")); auto accepted=core.accept(r,review); core.execute(r); broker.resolve("p1","browser1");
+   check(broker.dispatch(envelope)["jobId"]==accepted["jobId"]); check(broker.dispatch({{"version",1},{"method","query"},{"request",QJsonObject{{"projectId","p1"},{"requestId","browser1"}}}})["state"]=="succeeded");
+   r["requestId"]="browser2"; broker.dispatch({{"version",1},{"method","submit"},{"request",r}}); broker.decline("p1","browser2"); rejects([&]{broker.pendingRequest("p1","browser2");});
+   check(broker.dispatch({{"version",1},{"method","submit"},{"request",r}})["state"]=="declined");
+   r["requestId"]="browser3"; broker.dispatch({{"version",1},{"method","submit"},{"request",r}}); broker.expireForTest(); rejects([&]{broker.pendingRequest("p1","browser3");});
+   check(broker.dispatch({{"version",1},{"method","submit"},{"request",r}})["state"]=="expired");
+   r["requestId"]="browser4"; broker.dispatch({{"version",1},{"method","submit"},{"request",r}}); core.revoke("p1"); rejects([&]{broker.pendingRequest("p1","browser4");});
+   rejects([&]{broker.dispatch({{"version",1},{"method","approve"},{"request",r}});});
+   core.enableProject("p2","https://example.com/project"); r["projectId"]="p2"; r["requestId"]="pending-only"; r["grantGeneration"]=1;
+   { Broker beforeRestart(core); beforeRestart.attachReviewConsumer([]{}); check(beforeRestart.dispatch({{"version",1},{"method","submit"},{"request",r}})["state"]=="pending"); }
+   Broker afterRestart(core); check(afterRestart.dispatch({{"version",1},{"method","query"},{"request",QJsonObject{{"projectId","p2"},{"requestId","pending-only"}}}})["state"]=="unknown");
+   afterRestart.attachReviewConsumer([]{}); for(int i=0;i<128;++i) {r["requestId"]="capacity-"+QString::number(i); afterRestart.dispatch({{"version",1},{"method","submit"},{"request",r}});}
+   r["requestId"]="capacity-overflow"; rejects([&]{afterRestart.dispatch({{"version",1},{"method","submit"},{"request",r}});}); check(afterRestart.pendingRequests().size()==128);
+  }
+  {
+   auto prefix="Software\\MaterialCompanionTests\\"+QUuid::createUuid().toString(QUuid::WithoutBraces); auto registration=Registration::forTest(temp.path()+"/registration",prefix); auto host=QFileInfo(QCoreApplication::applicationFilePath()).absolutePath()+"/companion-host.exe";
+   rejects([&]{registration.registerHost(QString(32,'a'),host,false);}); rejects([&]{registration.registerHost("invalid",host,true);});
+   registration.failAfterFirstMutationForTest(); rejects([&]{registration.registerHost(QString(32,'a'),host,true);}); check(!QFile::exists(temp.path()+"/registration/config.json")); registration.failAfterFirstMutationForTest(false);
+   auto registered=registration.registerHost(QString(32,'a'),host,true); check(registered["state"]=="registered");
+   qputenv("MATERIAL_COMPANION_HOST_CONFIG",(temp.path()+"/registration/config.json").toUtf8()); check(installedExtensionId()==QString(32,'a'));
+   rejects([&]{registration.registerHost(QString(32,'b'),host,true);}); rejects([&]{registration.unregisterHost(QString(32,'b'),true);});
+   registration.failAfterFirstMutationForTest(); rejects([&]{registration.unregisterHost(QString(32,'a'),true);}); check(installedExtensionId()==QString(32,'a')); registration.failAfterFirstMutationForTest(false);
+   check(registration.unregisterHost(QString(32,'a'),true)["state"]=="unregistered"); rejects([&]{installedExtensionId();}); qunsetenv("MATERIAL_COMPANION_HOST_CONFIG");
+#ifdef Q_OS_WIN
+   check(RegDeleteTreeW(HKEY_CURRENT_USER,reinterpret_cast<LPCWSTR>(prefix.utf16()))==ERROR_SUCCESS);
+#endif
   }
   printf("PASS %d native contract assertions\n",count); return 0;
  } catch(const std::exception &e) { fprintf(stderr,"FAIL %s after %d assertions\n",e.what(),count); return 1; }

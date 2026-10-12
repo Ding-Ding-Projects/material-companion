@@ -1,0 +1,9 @@
+# Current-user native host registration
+
+The trusted C++ `Registration` API registers `org.material_companion.host` for one exact public extension ID. Registration/unregistration require a reviewed native action. A page message cannot invoke these APIs. The ID must be 32 lowercase characters from `a` through `p`, and the target must be an existing `companion-host.exe`.
+
+The per-user manifest contains `type: stdio`, the exact executable path and exactly one `allowed_origins` value, `chrome-extension://<id>/`. The current-user Chrome and Edge `NativeMessagingHosts` leaf keys point to that manifest. A local canonical configuration binds schema version, host name, extension ID and current-user SID. The browser-launched host reads this installed configuration, then checks its caller argument exactly; an unconfigured environment variable is not required. A payload-free test override points the host at a disposable configuration, never at real profile state.
+
+Registration rejects ownership conflicts, unknown existing configuration, extra registry values/subkeys, a changed ID and conflicting manifests. It serializes cooperative mutations through a local lease, snapshots the exact prior files/values and verifies registry readback. A failed registration or unregister attempts rollback and verifies restored values; incomplete rollback is reported distinctly. A process interruption or an unrelated process racing registry mutations is not an atomicity guarantee. Browser profiles themselves are not modified.
+
+Tests use disposable `Software\\MaterialCompanionTests\\<UUID>` keys enabled only in the test-compiled API. They prove invalid-ID/unreviewed-action refusal, exact config readback, conflicts, register/unregister, and rollback injected after the first registry mutation. No current browser's native-host registration or profile is changed by those tests. Native UI registration controls and actual browser discovery require separate integrated acceptance.

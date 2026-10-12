@@ -1,4 +1,5 @@
 #include "protocol.h"
+#include "registration.h"
 #include <QCoreApplication>
 #include <QLocalSocket>
 #include <QJsonDocument>
@@ -18,7 +19,7 @@ int main(int argc,char **argv) {
   auto args=app.arguments();
   // The registration process must supply the exact public installed ID. There
   // is no wildcard/default ID and the page cannot modify the host environment.
-  auto id=qEnvironmentVariable("MATERIAL_COMPANION_EXTENSION_ID");
+  auto id=companion::installedExtensionId();
   if(!QRegularExpression("^[a-p]{32}$").match(id).hasMatch()||args.size()<2||args[1]!="chrome-extension://"+id+"/") return 2;
   for(;;) {
    quint32 length=0; auto count=fread(&length,1,4,stdin); if(count==0&&feof(stdin)) return 0; if(count!=4) return 3;
