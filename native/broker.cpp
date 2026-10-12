@@ -56,6 +56,11 @@ void Broker::resolve(const QString &project,const QString &rid) { pending.remove
 QJsonObject Broker::dispatch(const QJsonObject &envelope) {
  auto validated=parseEnvelope(canonical(envelope)); auto method=validated["method"].toString(); auto request=validated["request"].toObject(); expire();
  if(method=="hello") { if(!request.isEmpty()) fail("invalid-hello"); return {{"state","ready"},{"capabilities",QJsonArray{"text.sha256"}},{"reviewTransport",consumer?"available":"unavailable"}}; }
+ if(method=="grants") {
+  if(request.size()!=2||!request["limit"].isDouble()||!request["offset"].isDouble()||request["limit"].toDouble()!=request["limit"].toInt(-1)||request["offset"].toDouble()!=request["offset"].toInt(-1)) fail("grant-page-bound");
+  auto limit=request["limit"].toInt(-1),offset=request["offset"].toInt(-1);auto rows=core.listProjectGrants(limit,offset);
+  return {{"state","grants"},{"grants",rows},{"limit",limit},{"offset",offset},{"hasMore",offset+limit<=1000000&&!core.listProjectGrants(1,offset+limit).isEmpty()}};
+ }
  if(method=="submit") {
   Core::validateRequest(request); auto record=core.inspectRequest(request); if(record["state"]!="unknown") return record;
   if(!consumer) return {{"state","review-unavailable"},{"reason","native-workspace-review-consumer-unavailable"}};

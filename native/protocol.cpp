@@ -50,7 +50,7 @@ QJsonObject parseEnvelope(const QByteArray &bytes) {
  const QStringList allowed={"version","method","request"};
  for(auto it=o.begin();it!=o.end();++it) if(!allowed.contains(it.key())) reject("unknown-field");
  if(!o.value("method").isString()||!o.value("request").isObject()) reject("invalid-envelope");
- if(!QStringList{"hello","submit","query","cancel"}.contains(o.value("method").toString())) reject("unsupported-method");
+ if(!QStringList{"hello","grants","submit","query","cancel"}.contains(o.value("method").toString())) reject("unsupported-method");
  return o;
 }
 QString currentUser() {
