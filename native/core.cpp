@@ -54,7 +54,7 @@ Core::Core(const QString &path):session(QUuid::createUuid().toString(QUuid::With
 Core::~Core() { auto name=db.connectionName(); db.close(); db=QSqlDatabase(); QSqlDatabase::removeDatabase(name); }
 void Core::enableProject(const QString &project,const QString &scope) {
  assertOwner();
- if(project.isEmpty()||project.size()>2048) fail("project-bound"); parseScope(scope);
+ if(project.isEmpty()||project.size()>2048||scope.isEmpty()||scope.size()>2048) fail("project-bound"); parseScope(scope);
  QSqlQuery q(db); q.prepare("INSERT INTO projects VALUES(?,?,1,1) ON CONFLICT(id) DO UPDATE SET scope=excluded.scope,generation=generation+1,enabled=1"); q.addBindValue(project); q.addBindValue(scope); run(q);
 }
 void Core::revoke(const QString &project) {

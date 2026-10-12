@@ -21,7 +21,7 @@ Broker::Broker(Core &owner,QObject *parent):QObject(parent),core(owner) {
     auto bytes=socket->property("buffer").toByteArray()+socket->readAll(); if(bytes.size()>MaximumMessage+1) { socket->abort(); return; }
     socket->setProperty("buffer",bytes); if(!bytes.endsWith('\n')) return; timer->stop(); bytes.chop(1); QJsonObject reply;
     try { reply=dispatch(parseEnvelope(bytes)); } catch(...) { reply={{"state","rejected"},{"reason","invalid-or-unauthorized-request"}}; }
-    reply["version"]=ProtocolVersion; socket->write(canonical(reply)+'\n'); socket->disconnectFromServer();
+    reply["version"]=ProtocolVersion; if(canonical(reply).size()>MaximumMessage) reply={{"version",ProtocolVersion},{"state","rejected"},{"reason","response-size"}}; socket->write(canonical(reply)+'\n'); socket->disconnectFromServer();
    });
   }
  });
