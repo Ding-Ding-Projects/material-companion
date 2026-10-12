@@ -68,6 +68,7 @@ int main(int argc,char **argv) {
   {
    Core core(temp.path()+"/broker.sqlite"); core.enableProject("p1","https://example.com/project"); r["grantGeneration"]=1; r["requestId"]="browser1";
    Broker broker(core);
+   rejects([&]{core.enableProject("oversized",QString(2049,'a'));});
    auto page=broker.dispatch({{"version",1},{"method","grants"},{"request",QJsonObject{{"limit",1},{"offset",0}}}});check(page["state"]=="grants"&&page["grants"].toArray().size()==1);check(page["grants"].toArray()[0].toObject().size()==5);
    rejects([&]{broker.dispatch({{"version",1},{"method","grants"},{"request",QJsonObject{{"limit",33},{"offset",0}}}});});
    rejects([&]{broker.dispatch({{"version",1},{"method","grants"},{"request",QJsonObject{{"limit",1},{"offset",-1}}}});});
