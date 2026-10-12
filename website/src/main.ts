@@ -82,7 +82,7 @@ class CompanionDocs extends LitElement {
   apply() {
     document.documentElement.lang =
       this.prefs.language === "yue" ? "yue-Hant-HK" : "en";
-    document.body.classList.toggle("dark", this.prefs.theme === "dark");
+    document.documentElement.classList.toggle("dark", this.prefs.theme === "dark");
     document.body.classList.toggle("reduce-motion", this.prefs.reducedMotion);
   }
   t(en: string, yue: string) {
@@ -407,7 +407,7 @@ class CompanionDocs extends LitElement {
                       )}
                     </p>
                     <label
-                      ><md-switch
+                      ><md-switch aria-label=${this.tText('Show symbols in messages','訊息顯示符號')}
                         .selected=${this.prefs.emojis}
                         @change=${(e: Event) =>
                           this.save(
@@ -437,7 +437,7 @@ class CompanionDocs extends LitElement {
                             : "切換淺色主題",
                         )}</md-outlined-button
                       ><label
-                        ><md-switch
+                        ><md-switch aria-label=${this.tText('Reduce motion','減少動態效果')}
                           .selected=${this.prefs.reducedMotion}
                           @change=${(e: Event) =>
                             this.save(

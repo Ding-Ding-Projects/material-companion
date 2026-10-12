@@ -16,6 +16,8 @@
   --radius: 24px;
   --focus: #195bd3;
   --gap: 24px;
+  --md-ref-typeface-plain: "Segoe UI", sans-serif;
+  --md-ref-typeface-brand: "Segoe UI", sans-serif;
   color: var(--text);
   background: var(--surface);
   font-size: 16px;
@@ -27,7 +29,7 @@
 body {
   margin: 0;
 }
-body.dark {
+:root.dark {
   color-scheme: dark;
   --primary: #96d0eb;
   --on-primary: #00364a;
