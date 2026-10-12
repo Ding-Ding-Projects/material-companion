@@ -2,6 +2,10 @@
 
 The C++20 Qt Quick workspace opens directly on local project records. The QML surface declares controls; C++ validates projects, owns settings and calls the shared native Core. No sample projects or fabricated operation records are seeded.
 
+## Articles
+
+- [Native browser-request review queue](native-review-queue.md), the pending native transport/review integration candidate and its trust boundary.
+
 ## Implemented workflows
 
 Create a named project with an exact HTTPS origin/path. Select its active grant, enter at most 64 KiB of UTF-8 text, inspect an immutable review and authorize SHA-256 locally. Authorization accepts the immutable request and executes that same request through Core, reporting the actual terminal state and digest. Revocation invalidates pending desktop review. A review expires after 120 seconds in Core. Text remains in memory and is removed from the desktop request after completion or dismissal. History enumerates operation results directly from Core's SQLite store; it does not create another job database or rely on QSettings correlation records. Accepted records whose content is unavailable after restart require honest native recovery states, never automatic replay of fabricated input.
