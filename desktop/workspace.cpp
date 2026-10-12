@@ -56,7 +56,7 @@ void Workspace::failure(QString operation){
  QString reason="native-validation-or-store-unavailable";
  const QStringList safe={"store-unavailable","store-owned","store-ownership-lost","pending-unavailable","request-fields","missing-request-field","request-field-type","grant-generation","field-bound","text-bound","unsupported-action-binding","outside-scope","project-bound","review-lifetime","grant-stale","request-digest-mismatch","request-stale","review-invalid","review-consumed","execution-digest-mismatch","execution-state","execution-grant-stale","accept-rejected","pending-request-invalid","extension-id-invalid","host-executable-invalid","host-executable-unavailable","host-build-receipt-unavailable","host-build-receipt-mismatch","registration-config-unavailable","registration-config-invalid","registration-conflict","registration-owned","registration-review-stale","registration-readback-failed","registration-rollback-incomplete","registration-test-failure","registration-write-failed","registration-read-failed","registration-remove-incomplete"};
  if(std::current_exception()){try{std::rethrow_exception(std::current_exception());}catch(const std::exception &e){QString code=QString::fromUtf8(e.what());if(safe.contains(code))reason=code;}catch(...){}}
- notify(operation+": "+reason+". No success is claimed; inspect durable operation history before retrying.");
+ notify(operation+": "+reason+(operation.contains("registration",Qt::CaseInsensitive)?". No success is claimed; inspect registration readback and rollback state before retrying.":". No success is claimed; inspect durable operation history before retrying."));
 }
 QVariantMap Workspace::settings()const{
  return {{"language",m_store.value("language",0)},{"dark",m_store.value("dark",false)},{"reducedMotion",m_store.value("reducedMotion",true)},{"englishHumor",qBound(1,m_store.value("englishHumor",5).toInt(),5)},{"cantoneseHumor",qBound(1,m_store.value("cantoneseHumor",5).toInt(),5)},{"tab",m_store.value("tab",0)},{"vocabularyLoaded",!m_words.isEmpty()}};
@@ -210,10 +210,11 @@ void Workspace::confirmRegistration(){
    m_registrationState=m_registration->inspect();const auto wanted=m_registrationRemove?QString("unregistered"):QString("registered");
    if(m_registrationState["state"]!=wanted)throw std::runtime_error("registration-readback-failed");
    m_registrationState["rollbackState"]=m_registration->lastMutationResult()["rollbackState"];
+   m_registrationState["mutationStarted"]=m_registration->lastMutationResult()["mutationStarted"];
    m_registrationSummary.clear();m_registrationBusy=false;
    notify("Native registration: "+result["state"].toString()+". Readback: "+wanted+". Operation approval remains separate.");
   }catch(...){m_registrationSummary.clear();m_registrationBusy=false;
-   try{m_registrationState=m_registration->inspect();m_registrationState["rollbackState"]=mutationInvoked?m_registration->lastMutationResult()["rollbackState"]:QJsonValue("not-needed");}catch(...){m_registrationState={{"state","unknown"},{"rollbackState","unknown"}};}
+   try{m_registrationState=m_registration->inspect();m_registrationState["rollbackState"]=mutationInvoked?m_registration->lastMutationResult()["rollbackState"]:QJsonValue("not-needed");m_registrationState["mutationStarted"]=mutationInvoked?m_registration->lastMutationResult()["mutationStarted"]:QJsonValue(false);}catch(...){m_registrationState={{"state","unknown"},{"rollbackState","unknown"}};}
    failure("Change native registration");
   }
  });

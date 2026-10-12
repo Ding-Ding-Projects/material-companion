@@ -1,6 +1,6 @@
 # Native browser-request review queue
 
-Status: implementation candidate. Combined build, focused broker tests and actual browser/native round trip remain unverified until their receipts are recorded. This article does not claim completion of the broader required feature inventory.
+Status: implementation candidate. Combined source `212bb8d9554a4d79db50592c374ae4b137de9bb8` built through root `build.bat` with desktop tests enabled and exited 0. Its focused QtTest report recorded 11 passed, 0 failed, including nine behavioral methods plus initialization and cleanup. Actual browser/native round trip and the UI acceptance matrix remain unverified. This article does not claim completion of the broader required feature inventory.
 
 ## Ownership and authority
 
@@ -22,4 +22,12 @@ Execution records come from the same durable SQLite store as local operations. Q
 
 The broker owns size, count, lifetime, digest, replay and current-user transport checks. The desktop catches broker/Core exceptions at Qt-facing boundaries, publishes only sanitized known codes, clears busy state on exceptional outcomes and retains accepted identity when execution outcome is uncertain.
 
-Focused candidate tests exercise real current-user local-socket submission with no pre-execution job, native authorization and digest outcome, reconnect/replay identity, decline and revocation. Actual browser-native integration, UI notification ordering, expiry interaction, accessibility/focus behavior and complete layout/language/scale acceptance remain pending.
+Focused tests exercise real current-user local-socket submission with no pre-execution job, native authorization and digest outcome, reconnect/replay identity, altered replay, rejected wire approval, decline, revocation and browser cancellation. A dedicated test-only broker expires the original pending record while the native review remains open; authorization rechecks that original expiry and creates no job. Actual browser-native integration, UI notification ordering, UI expiry interaction, accessibility/focus behavior and complete layout/language/scale acceptance remain pending.
+
+## Separate native-host registration review
+
+Settings contains a separate native-host registration card. The user supplies the exact installed extension ID. The native review shows the exact allowed extension origin, current-user Chrome/Edge registry keys and manifest/configuration targets from readback. The host executable comes only from fixed relative package locations and must match its SHA-256 entry in `build-receipt.json`; there is no arbitrary executable picker. Confirmation rechecks the host and pre-review registration state before calling the native Registration API.
+
+Registration and removal need their own confirmation. They never authorize pending operations and are not exposed as browser IPC methods. Readback state, whether mutation started and the API's actual rollback verdict remain visible. A failed mutation cannot be described as registered merely because one registry write succeeded.
+
+Dedicated tests link the separate test-only Core target and inject Registration with disposable configuration and unique owned registry keys. Production uses the normal native API without test factories. Tests prove review cancellation performs no mutation, confirmation registers and reads back, removal has a separate review, and an injected first-mutation failure reports restored state. Those fixture results do not prove browser registration or integration acceptance in an installed profile.

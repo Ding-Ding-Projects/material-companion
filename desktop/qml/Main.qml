@@ -100,6 +100,7 @@ ApplicationWindow {
        Label { textFormat: Text.PlainText; text: shell.tr("Native browser host registration", "原生瀏覽器主機註冊"); font.pixelSize: 20 }
        Label { textFormat: Text.PlainText; text: shell.tr("Readback state", "讀回狀態")+": "+(workspace.registrationState.state || "unknown"); wrapMode: Text.Wrap; Layout.fillWidth: true }
        Label { textFormat: Text.PlainText; text: shell.tr("Rollback state", "回復狀態")+": "+(workspace.registrationState.rollbackState || "not-reported"); wrapMode: Text.Wrap; Layout.fillWidth: true }
+       Label { textFormat: Text.PlainText; visible: workspace.registrationState.mutationStarted !== undefined; text: shell.tr("Mutation started", "已開始更改")+": "+workspace.registrationState.mutationStarted; wrapMode: Text.Wrap; Layout.fillWidth: true }
        Label { textFormat: Text.PlainText; text: shell.tr("Supply the exact ID from the installed extension. Native review shows the current-user Chrome and Edge targets before any change.", "輸入已安裝擴充功能的實際 ID。任何更改前，原生檢視會顯示目前使用者的 Chrome 與 Edge 目標。"); wrapMode: Text.Wrap; Layout.fillWidth: true }
        CareField { id: registrationId; objectName: "registration.extension-id"; placeholderText: shell.tr("Extension ID (32 letters a–p)", "擴充功能 ID（32 個 a–p 字母）"); text: workspace.registrationState.extensionId || ""; Layout.fillWidth: true }
        RowLayout {
