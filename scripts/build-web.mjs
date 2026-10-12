@@ -103,12 +103,13 @@ const staging = path.join(root, ".cache", "website-producers", randomUUID());
 await mkdir(staging, { recursive: true });
 for (const args of [
   ["ci", "--no-audit", "--no-fund"],
-  ["run", "build", "--", "--outDir", staging],
+  ["run", "build"],
 ]) {
   const p = spawnSync(npm, args, {
     cwd: path.join(root, "website"),
     stdio: "inherit",
     shell: process.platform === "win32",
+    env:{...process.env,MATERIAL_COMPANION_WEB_OUTDIR:staging},
   });
   if (p.status !== 0) process.exit(p.status || 1);
 }
