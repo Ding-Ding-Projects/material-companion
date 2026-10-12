@@ -32,7 +32,7 @@ ApplicationWindow {
    objectName: "shell.tabs"; Layout.preferredWidth: shell.width < 1100 ? 160 : 224; Layout.fillHeight: true
    ColumnLayout { anchors.fill: parent
     Label { text: shell.tr("Workspace", "工作空間"); font.pixelSize: 20; font.bold: true }
-    Repeater { model: [shell.tr("Projects", "專案"),shell.tr("Text tools", "文字工具"),shell.tr("Operations", "操作紀錄")+(workspace.pendingRequests.length ? " ("+workspace.pendingRequests.length+")" : ""),shell.tr("Settings", "設定"),shell.tr("Help", "說明")]
+    Repeater { id: destinations; model: [shell.tr("Projects", "專案"),shell.tr("Text tools", "文字工具"),shell.tr("Operations", "操作紀錄")+(workspace.pendingRequests.length ? " ("+workspace.pendingRequests.length+")" : ""),shell.tr("Settings", "設定"),shell.tr("Help", "說明")]
      Button { required property int index; required property string modelData; text: modelData; Layout.fillWidth: true; checkable: true; checked: shell.page === index; onClicked: workspace.setSetting("tab",index); Accessible.role: Accessible.PageTab }
     }
     Item { Layout.fillHeight: true }
@@ -105,7 +105,7 @@ ApplicationWindow {
   contentItem: ScrollView { contentWidth: availableWidth; Label { width: parent.availableWidth; text: workspace.reviewSummary; wrapMode: Text.WrapAnywhere } }
   footer: RowLayout { Button { text: shell.tr("Cancel", "取消"); enabled: !workspace.busy; onClicked: workspace.dismissReview() } Button { text: shell.tr("Authorize this operation", "授權此操作"); highlighted: true; enabled: !workspace.busy; onClicked: workspace.authorize() } }
   onRejected: workspace.dismissReview()
-  onClosed: if (shell.reviewOrigin) shell.reviewOrigin.forceActiveFocus()
+  onClosed: {if (shell.reviewOrigin) shell.reviewOrigin.forceActiveFocus();else if(destinations.itemAt(shell.page))destinations.itemAt(shell.page).forceActiveFocus()}
  }
  FileDialog { id: vocabularyPicker; nameFilters: ["JSON files (*.json)"]; onAccepted: workspace.loadVocabulary(selectedFile) }
 }
