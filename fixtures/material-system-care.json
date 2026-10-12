@@ -24,6 +24,15 @@
           "state": "ready",
           "help": "Summary of the selected local maintenance record.",
           "actions": ["summary.length"]
+        },
+        {
+          "id": "submitted-data",
+          "role": "text",
+          "label": "Submitted local text",
+          "value": "",
+          "state": "ready",
+          "help": "Explicitly entered owned text for a reviewed local digest.",
+          "actions": ["text.sha256"]
         }
       ]
     }
@@ -33,7 +42,10 @@
       "id": "summary.length",
       "label": "Count summary",
       "effect": "local",
-      "input": { "type": "text", "maxLength": 2048 },
+      "input": {
+        "type": "text",
+        "maxLength": 2048
+      },
       "reviewRequired": false,
       "cancellable": false,
       "retryable": true
@@ -42,7 +54,10 @@
       "id": "text.sha256",
       "label": "Review text digest",
       "effect": "native",
-      "input": { "type": "text", "maxLength": 8192 },
+      "input": {
+        "type": "text",
+        "maxLength": 8192
+      },
       "requiredGrant": "native.text.sha256",
       "reviewRequired": true,
       "cancellable": true,

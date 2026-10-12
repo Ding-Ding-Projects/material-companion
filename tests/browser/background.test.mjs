@@ -22,13 +22,13 @@ const descriptor = JSON.parse(
     "utf8",
   ),
 );
-function host() {
+function host(project = descriptor) {
   const events = {},
     outgoing = [],
-    store = { scopes: [{ ...descriptor.scope, enabled: true }] };
+    store = { scopes: [{ ...project.scope, enabled: true }] };
   let permission = true;
   let executeWait;
-  const tab = { id: 7, url: "https://example.github.io/lab/" };
+  const tab = { id: 7, url: project.scope.origin + project.scope.path };
   const event = (name) => ({
     addListener: (fn) => {
       events[name] = fn;
@@ -50,6 +50,7 @@ function host() {
     },
     tabs: {
       query: async () => [tab],
+      get: async (id) => (id === tab.id ? tab : undefined),
       onUpdated: event("updated"),
       onRemoved: event("removed"),
     },
@@ -66,7 +67,7 @@ function host() {
         });
         if (executeWait) await executeWait;
         return [
-          { result: JSON.stringify(descriptor), documentId: "document-one" },
+          { result: JSON.stringify(project), documentId: "document-one" },
         ];
       },
     },
@@ -84,6 +85,7 @@ function host() {
     crypto: webcrypto,
     structuredClone,
     setTimeout: () => 0,
+    clearTimeout: () => {},
     console,
   });
   const sender = {
@@ -173,7 +175,9 @@ test("background navigation invalidates native document and hello cannot imply a
     ).state,
     "stale-document",
   );
-  assert.equal(h.outgoing.length, 1);
+  assert.ok(
+    h.outgoing.every((message) => ["hello", "grants"].includes(message.method)),
+  );
 });
 test("incompatible native protocol keeps its reason after disconnect", async () => {
   const h = host();
@@ -244,4 +248,115 @@ test("scope or permission changes invalidate cached document identity", async ()
       "stale-document",
     );
   }
+});
+test("worker submits only trusted typed binding, queries actual terminal state and stores no text or display mapping", async () => {
+  const project = JSON.parse(
+      await readFile(
+        new URL("../../fixtures/material-system-care.json", import.meta.url),
+        "utf8",
+      ),
+    ),
+    h = host(project);
+  h.store.vocabulary = {
+    schemaVersion: 1,
+    entries: { "Text to review": "Display replacement" },
+  };
+  const d = await h.send({ type: "discover" });
+  await h.send({ type: "native-connect" });
+  h.events.nativeMessage({
+    version: 1,
+    state: "ready",
+    capabilities: ["text.sha256"],
+    reviewTransport: "available",
+  });
+  await new Promise((r) => setImmediate(r));
+  h.events.nativeMessage({
+    version: 1,
+    state: "grants",
+    grants: [
+      {
+        projectId: project.id,
+        scope: project.scope.origin + project.scope.path,
+        generation: 3,
+        enabled: true,
+        capabilities: ["text.sha256"],
+      },
+    ],
+    limit: 32,
+    offset: 0,
+    hasMore: false,
+  });
+  await new Promise((r) => setImmediate(r));
+  const submitted = h.send({
+    type: "native-submit",
+    documentId: d.documentId,
+    text: "ordinary text",
+    grantGeneration: 999,
+    entries: h.store.vocabulary.entries,
+  });
+  await new Promise((r) => setImmediate(r));
+  const envelope = h.outgoing.at(-1);
+  assert.equal(envelope.method, "submit");
+  assert.equal(envelope.request.grantGeneration, 3);
+  assert.equal(envelope.request.targetRevision, "1");
+  assert.equal("entries" in envelope.request, false);
+  h.events.nativeMessage({
+    version: 1,
+    state: "pending",
+    requestId: envelope.request.requestId,
+    pendingId: "review-one",
+    digest: "a".repeat(64),
+    expiresAt: 12345,
+  });
+  const pending = await submitted;
+  assert.equal(pending.record.state, "pending");
+  assert.equal("text" in pending.record, false);
+  const queried = h.send({
+    type: "native-query",
+    projectId: project.id,
+    requestId: pending.record.requestId,
+  });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(h.outgoing.at(-1).request.requestId, pending.record.requestId);
+  h.events.nativeMessage({
+    version: 1,
+    state: "succeeded",
+    jobId: "job-one",
+    result: "b".repeat(64),
+    phase: "hash-complete",
+  });
+  const terminal = await queried;
+  assert.equal(terminal.record.state, "succeeded");
+  assert.equal(terminal.record.result, "b".repeat(64));
+  assert.equal(
+    JSON.stringify(h.store.nativeRequests).includes("ordinary text"),
+    false,
+  );
+  assert.equal(
+    JSON.stringify(h.outgoing).includes("Display replacement"),
+    false,
+  );
+});
+
+test("native submit rejects same-document descriptor changes after discovery", async () => {
+  const project = JSON.parse(
+      await readFile(
+        new URL("../../fixtures/material-system-care.json", import.meta.url),
+        "utf8",
+      ),
+    ),
+    h = host(project);
+  const d = await h.send({ type: "discover" });
+  project.surfaces[0].revision = 2;
+  assert.equal(
+    (
+      await h.send({
+        type: "native-submit",
+        documentId: d.documentId,
+        text: "text",
+      })
+    ).state,
+    "stale-descriptor-or-document",
+  );
+  assert.equal(h.outgoing.length, 0);
 });

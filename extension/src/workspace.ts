@@ -19,6 +19,8 @@ import {
   PresentationStore,
 } from "./presentation.mjs";
 import { reconcileOperations } from "./operations.mjs";
+import { availableGrant, nativeBinding } from "./native-workflow.mjs";
+import { terminalNativeState } from "./native-session.mjs";
 type Tab =
   | "Projects"
   | "Inspector"
@@ -82,6 +84,9 @@ export class CompanionWorkspace extends LitElement {
     scopes: { state: true },
     discovery: { state: true },
     native: { state: true },
+    nativeSnapshot: { state: true },
+    nativeRecords: { state: true },
+    nativeBusy: { state: true },
     notice: { state: true },
     query: { state: true },
     regex: { state: true },
@@ -105,6 +110,26 @@ export class CompanionWorkspace extends LitElement {
   scopes: any[] = [];
   discovery: any = { state: "not-inspected" };
   native = "disconnected";
+  nativeSnapshot: any = {
+    state: "disconnected",
+    reviewTransport: "unavailable",
+    capabilities: [],
+    grants: [],
+    grantMetadata: "unavailable",
+  };
+  nativeRecords: any[] = [];
+  nativeBusy = false;
+  targetTab: number | undefined;
+  nativeChanged = (message: any, sender: any) => {
+    if (
+      sender.id === chrome.runtime.id &&
+      !sender.tab &&
+      message?.type === "native-status-changed"
+    ) {
+      this.nativeSnapshot = message.snapshot;
+      this.native = message.snapshot.state;
+    }
+  };
   notice = "";
   query = "";
   regex = false;
@@ -138,6 +163,8 @@ export class CompanionWorkspace extends LitElement {
         this.operations,
         changes.operations.newValue,
       );
+    if (changes.nativeRequests?.newValue)
+      this.nativeRecords = changes.nativeRequests.newValue.slice(-100);
     if (changes.vocabulary) {
       this.run(async () => {
         await this.presentation.restore();
@@ -296,6 +323,12 @@ export class CompanionWorkspace extends LitElement {
   async connectedCallback() {
     super.connectedCallback();
     chrome.storage.onChanged.addListener(this.storageChanged);
+    chrome.runtime.onMessage.addListener(this.nativeChanged);
+    const target = new URL(
+      globalThis.location?.href ?? "https://example.invalid",
+    ).searchParams.get("tab");
+    this.targetTab =
+      target !== null && /^\d+$/.test(target) ? Number(target) : undefined;
     try {
       const metadata = await (
         await fetch(chrome.runtime.getURL("build.json"))
@@ -327,6 +360,9 @@ export class CompanionWorkspace extends LitElement {
         this.notice =
           "Corrupt presentation cache cleared; original wording restored.";
       this.scopes = (await this.send("scope-list")).scopes ?? [];
+      this.nativeSnapshot = await this.send("native-state");
+      this.native = this.nativeSnapshot.state;
+      this.nativeRecords = (await this.send("native-records")).records;
     } catch {
       this.notice =
         "Local settings could not be loaded. Browser functions remain available.";
@@ -335,6 +371,7 @@ export class CompanionWorkspace extends LitElement {
   }
   disconnectedCallback() {
     chrome.storage.onChanged.removeListener(this.storageChanged);
+    chrome.runtime.onMessage.removeListener(this.nativeChanged);
     super.disconnectedCallback();
   }
   label(text: string) {
@@ -389,8 +426,9 @@ export class CompanionWorkspace extends LitElement {
     }
   }
   async refresh() {
-    this.discovery = await this.send("discover");
-    this.native = (await this.send("native-state")).state;
+    this.discovery = await this.send("discover", { tabId: this.targetTab });
+    this.nativeSnapshot = await this.send("native-state");
+    this.native = this.nativeSnapshot.state;
     if (this.discovery.state === "ready") {
       const d = this.discovery.descriptor;
       this.projects = [...this.projects.filter((p) => p.id !== d.id), d].slice(
@@ -487,6 +525,136 @@ export class CompanionWorkspace extends LitElement {
       throw new Error("Operation record could not be persisted");
     this.operations = reconcileOperations(this.operations, reply.operations);
   }
+  async nativeAction(type: string, record?: any) {
+    this.nativeBusy = true;
+    try {
+      const reply = await this.send(
+        type,
+        record
+          ? { projectId: record.projectId, requestId: record.requestId }
+          : {
+              documentId: this.discovery.documentId,
+              text: this.value("native-text"),
+            },
+      );
+      this.notice = reply.record
+        ? `Native request ${reply.record.requestId}: ${reply.record.state}`
+        : `Native request unavailable: ${reply.reason ?? reply.state}`;
+      this.nativeRecords = (await this.send("native-records")).records;
+      this.nativeSnapshot = await this.send("native-state");
+      this.native = this.nativeSnapshot.state;
+    } finally {
+      this.nativeBusy = false;
+    }
+  }
+  renderNativeWorkflow(project: any) {
+    let reason = "";
+    try {
+      if (
+        this.discovery.state !== "ready" ||
+        this.discovery.descriptor?.id !== project.id
+      )
+        throw new Error(
+          "Refresh the enabled project tab to bind its current document",
+        );
+      availableGrant(this.nativeSnapshot, project);
+      nativeBinding(project, this.discovery.url);
+    } catch (error) {
+      reason =
+        error instanceof Error ? error.message : "Native binding unavailable";
+    }
+    return this.registry(
+      "native.digest",
+      "Compute SHA-256 of explicitly submitted local text. Native trusted review is required. The browser never approves.",
+      html`
+        <h3>${this.label("Native text digest")}</h3>
+        <p>
+          Connection: ${this.nativeSnapshot.state} · Review transport:
+          ${this.nativeSnapshot.reviewTransport} · Grants:
+          ${this.nativeSnapshot.grantMetadata}
+        </p>
+        ${reason ? html`<p role="status">${reason}</p>` : nothing}
+        <md-outlined-text-field
+          id="native-text"
+          type="textarea"
+          rows="4"
+          label=${this.label("Text to review")}
+        ></md-outlined-text-field>
+        <div class="row">
+          <md-filled-button
+            ?disabled=${Boolean(reason) || this.nativeBusy}
+            @click=${() => this.run(() => this.nativeAction("native-submit"))}
+            >${this.label("Submit for native review")}</md-filled-button
+          ><md-outlined-button
+            @click=${() => {
+              (this.renderRoot.querySelector("#native-text") as any).value = "";
+            }}
+            >${this.label("Clear")}</md-outlined-button
+          ><md-outlined-button
+            @click=${() =>
+              this.run(async () => {
+                this.nativeSnapshot = await this.send("native-connect");
+                this.native = this.nativeSnapshot.state;
+              })}
+            >${this.label("Reconnect native host")}</md-outlined-button
+          >
+        </div>
+        ${this.nativeRecords
+          .filter((r) => r.projectId === project.id)
+          .map(
+            (record) =>
+              html`<article
+                data-element-id=${"native.request." + record.requestId}
+              >
+                <p>Request: ${record.requestId} · ${record.state}</p>
+                <p>
+                  Target: ${record.targetId} revision ${record.targetRevision} ·
+                  Grant generation ${record.grantGeneration}
+                </p>
+                ${record.pendingId
+                  ? html`<p>Pending review: ${record.pendingId}</p>`
+                  : nothing}${record.jobId
+                  ? html`<p>Native job: ${record.jobId}</p>`
+                  : nothing}${record.result
+                  ? html`<output aria-label="Native SHA-256 result"
+                      >${record.result}</output
+                    >`
+                  : nothing}${record.reason
+                  ? html`<p>${record.reason}</p>`
+                  : nothing}
+                <div class="row">
+                  <md-outlined-button
+                    ?disabled=${this.nativeBusy || this.native !== "ready"}
+                    @click=${() =>
+                      this.run(() => this.nativeAction("native-query", record))}
+                    >${this.label("Query same request")}</md-outlined-button
+                  ><md-outlined-button
+                    ?disabled=${this.nativeBusy ||
+                    this.native !== "ready" ||
+                    terminalNativeState(record.state)}
+                    @click=${() =>
+                      this.run(() =>
+                        this.nativeAction("native-cancel", record),
+                      )}
+                    >${this.label("Request cancellation")}</md-outlined-button
+                  >${["acknowledgment-lost", "not-sent", "unknown"].includes(
+                    record.state,
+                  )
+                    ? html`<md-outlined-button
+                        ?disabled=${this.nativeBusy || this.native !== "ready"}
+                        @click=${() =>
+                          this.run(() =>
+                            this.nativeAction("native-retry", record),
+                          )}
+                        >${this.label("Retry same request")}</md-outlined-button
+                      >`
+                    : nothing}
+                </div>
+              </article>`,
+          )}
+      `,
+    );
+  }
   registry(id: string, help: string, body: any) {
     return html`<article
       data-element-id=${id}
@@ -517,7 +685,11 @@ export class CompanionWorkspace extends LitElement {
               this.run(async () => {
                 await this.save();
                 await chrome.tabs.create({
-                  url: chrome.runtime.getURL("workspace.html"),
+                  url:
+                    chrome.runtime.getURL("workspace.html") +
+                    (this.discovery.tabId !== undefined
+                      ? `?tab=${this.discovery.tabId}`
+                      : ""),
                 });
               })}
             >${this.label("Open full workspace")}</md-outlined-button
@@ -746,7 +918,7 @@ export class CompanionWorkspace extends LitElement {
                     · Retry: ${a.retryable ? "supported" : "unavailable"}
                   </p>`,
               ),
-            )}`
+            )}${this.renderNativeWorkflow(p)}`
         : html`<p>Select a project first.</p>`;
     }
     if (this.tab === "Tools")
@@ -889,13 +1061,15 @@ export class CompanionWorkspace extends LitElement {
             "No native approval is issued by this extension. Install the documented host, connect and grant each project from the trusted native workspace.",
             html`<p>Connection: ${this.native}</p>
               <p>
-                Native review transport: unavailable in this foundation.
-                Connected status does not authorize operation submission.
+                Native review transport: ${this.nativeSnapshot.reviewTransport}.
+                Connection alone does not authorize execution. Grant metadata:
+                ${this.nativeSnapshot.grantMetadata}.
               </p>
               <md-filled-button
                 @click=${() =>
                   this.run(async () => {
-                    this.native = (await this.send("native-connect")).state;
+                    this.nativeSnapshot = await this.send("native-connect");
+                    this.native = this.nativeSnapshot.state;
                   })}
                 >${this.label("Connect native host")}</md-filled-button
               >
