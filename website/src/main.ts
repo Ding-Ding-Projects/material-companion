@@ -686,6 +686,7 @@ class CompanionDocs extends LitElement {
               ? "horizontal"
               : "vertical"}
             @keydown=${(e: KeyboardEvent) => {
+              if(e.key===' '&&(e.target as HTMLElement).matches('[role=tab]')){e.preventDefault();(e.target as HTMLElement).click();return;}
               const tabs = [
                 ...this.querySelectorAll<HTMLElement>("[role=tab]"),
               ];
@@ -722,7 +723,7 @@ class CompanionDocs extends LitElement {
                 html`<a
                   role="tab"
                   id=${"nav-" + id}
-                  aria-controls="main-content"
+                  aria-controls="page-panel"
                   aria-selected=${selectedRoute === id}
                   tabindex=${selectedRoute === id ? 0 : -1}
                   href=${"#" + id}
@@ -737,12 +738,7 @@ class CompanionDocs extends LitElement {
             )}
           </p>
         </nav>
-        <main
-          id="main-content"
-          role="tabpanel"
-          aria-labelledby=${"nav-" + selectedRoute}
-          tabindex="-1"
-        >
+        <main id="main-content" tabindex="-1"><div id="page-panel" role="tabpanel" aria-labelledby=${"nav-" + selectedRoute}>
           <div class="page-meta">
             <span
               >${this.t("Website version", "網站版本")}: ${data.version}</span
@@ -750,7 +746,7 @@ class CompanionDocs extends LitElement {
               >${this.t("Source updated", "來源更新")}: ${data.updated}</span
             >
           </div>
-          ${this.page()}
+          ${this.page()}</div>
           <footer>
             <a href="#privacy">${this.t("Privacy", "私隱")}</a
             ><a href="#settings">${this.t("Preferences", "偏好設定")}</a
