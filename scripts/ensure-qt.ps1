@@ -40,7 +40,8 @@ function Assert-QtArchiveListing([string[]]$Listing) {
  foreach($record in (($Listing -join "`n") -split '\r?\n\s*\r?\n')) {
   if(-not $record.Trim()) { continue }
   $fields=@{}
-  foreach($line in ($record -split '\r?\n')) {
+  # Native ReadLine capture consumes the final newline token. Trim only record delimiters.
+  foreach($line in ($record.TrimEnd([char[]]"`r`n") -split '\r?\n')) {
    if($line -notmatch '^([^=]+) = (.*)$') { throw 'Unrecognized Qt archive member listing.' }
    $key=$Matches[1]; $value=$Matches[2]
    if($fields.ContainsKey($key)) { throw 'Duplicate Qt archive member metadata.' }
